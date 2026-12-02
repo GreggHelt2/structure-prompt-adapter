@@ -1,0 +1,48 @@
+# Coil-dominated (irregular) breadth manifest: the 28 NEW folds for dev plan/164.
+#
+# Every `irregular` structure in the GATED CDDB test split (rmsd_ca < 2.0) under the dev plan/163 rule
+# at F=0.10 / helix-min 4 / strand-min 3 / coil guard 0.25, MINUS the 4 that already have data
+# (A0A820JRM2, R7VVY2, A0A1Q8BPK6, A0A7K0RG18 in family variant_desig). Screened by
+# dev scripts/analysis/screen_test_split_fold_classes.py; labels checkable from the h/e/elem columns.
+#
+# `fold` here is the DSSP class under that rule, and `group` is the pre-registered contrast:
+#   no-SS      = zero helix AND zero strand elements (near-featureless)
+#   sparse-SS  = at least one real element but below the F=0.10 fraction floor (R7VVY2's own type)
+#
+# ⛔ SOFT-ONLY. No Fixed Motif is wanted from this set: the prep script also carves a self-motif, which
+# is an unused by-product here. The driver passes no motif and no contig.
+# ⚠️ 7 folds are < 52 aa and 2 are > 247 aa; dev plan/164 §5 says report those separately rather than
+# averaging them into the class mean.
+
+split_id: v1_seed0_8-1-1_lenstrat
+pdb_pattern: "AF-{id}-F1-model_v4_esmfold_v1.pdb"
+
+prompts:
+  - {id: A0A351Y3I8, len: 34, fold: irregular, tags: [no-SS]}   # h=0.00 e=0.12 coil=0.88 nh=0 ne=0 rmsd_ca=0.49
+  - {id: F9PKR4, len: 37, fold: irregular, tags: [no-SS]}   # h=0.08 e=0.16 coil=0.76 nh=0 ne=0 rmsd_ca=1.59
+  - {id: A0A510WJK8, len: 43, fold: irregular, tags: [sparse-SS]}   # h=0.00 e=0.23 coil=0.77 nh=0 ne=2 rmsd_ca=1.37
+  - {id: A0A7X6JQD8, len: 44, fold: irregular, tags: [no-SS]}   # h=0.07 e=0.18 coil=0.75 nh=0 ne=0 rmsd_ca=1.92
+  - {id: A0A4R5QJJ2, len: 46, fold: irregular, tags: [no-SS]}   # h=0.07 e=0.26 coil=0.67 nh=0 ne=0 rmsd_ca=0.41
+  - {id: A0A838HMA4, len: 49, fold: irregular, tags: [sparse-SS]}   # h=0.00 e=0.20 coil=0.80 nh=0 ne=2 rmsd_ca=1.24
+  - {id: A0A211VBS3, len: 51, fold: irregular, tags: [no-SS]}   # h=0.00 e=0.16 coil=0.84 nh=0 ne=0 rmsd_ca=1.77
+  - {id: A0A1Q7UFE9, len: 59, fold: irregular, tags: [no-SS]}   # h=0.05 e=0.10 coil=0.85 nh=0 ne=0 rmsd_ca=0.97
+  - {id: A0A1V4XBZ3, len: 62, fold: irregular, tags: [sparse-SS]}   # h=0.00 e=0.21 coil=0.79 nh=0 ne=2 rmsd_ca=1.51
+  - {id: A0A2S5DBE7, len: 63, fold: irregular, tags: [sparse-SS]}   # h=0.00 e=0.14 coil=0.86 nh=0 ne=2 rmsd_ca=1.25
+  - {id: A0A7X7JZM1, len: 65, fold: irregular, tags: [sparse-SS]}   # h=0.00 e=0.25 coil=0.75 nh=0 ne=4 rmsd_ca=1.43
+  - {id: A0A6N7UTJ8, len: 73, fold: irregular, tags: [sparse-SS]}   # h=0.00 e=0.22 coil=0.78 nh=0 ne=2 rmsd_ca=0.67
+  - {id: I7HDD5, len: 75, fold: irregular, tags: [sparse-SS]}   # h=0.19 e=0.05 coil=0.76 nh=1 ne=0 rmsd_ca=0.60
+  - {id: A0A6J4XML1, len: 78, fold: irregular, tags: [sparse-SS]}   # h=0.09 e=0.15 coil=0.76 nh=1 ne=2 rmsd_ca=1.11
+  - {id: K7LWC4, len: 91, fold: irregular, tags: [sparse-SS]}   # h=0.00 e=0.15 coil=0.85 nh=0 ne=4 rmsd_ca=0.73
+  - {id: R7KCC2, len: 113, fold: irregular, tags: [sparse-SS]}   # h=0.00 e=0.18 coil=0.82 nh=0 ne=3 rmsd_ca=1.00
+  - {id: A0A844MJP1, len: 136, fold: irregular, tags: [sparse-SS]}   # h=0.07 e=0.18 coil=0.75 nh=1 ne=0 rmsd_ca=0.61
+  - {id: A0A7S1G1V4, len: 139, fold: irregular, tags: [no-SS]}   # h=0.00 e=0.06 coil=0.94 nh=0 ne=0 rmsd_ca=0.94
+  - {id: A0A232ERT1, len: 141, fold: irregular, tags: [sparse-SS]}   # h=0.04 e=0.20 coil=0.77 nh=1 ne=5 rmsd_ca=0.80
+  - {id: A0A1A0LRE0, len: 153, fold: irregular, tags: [no-SS]}   # h=0.00 e=0.04 coil=0.96 nh=0 ne=0 rmsd_ca=0.43
+  - {id: A0A836V6D9, len: 153, fold: irregular, tags: [sparse-SS]}   # h=0.05 e=0.17 coil=0.78 nh=1 ne=0 rmsd_ca=1.54
+  - {id: A0A1S3LFU6, len: 170, fold: irregular, tags: [sparse-SS]}   # h=0.02 e=0.22 coil=0.76 nh=1 ne=0 rmsd_ca=0.84
+  - {id: A0A6S6NRY0, len: 185, fold: irregular, tags: [sparse-SS]}   # h=0.03 e=0.17 coil=0.79 nh=1 ne=0 rmsd_ca=1.02
+  - {id: A0A7J0BB17, len: 198, fold: irregular, tags: [sparse-SS]}   # h=0.04 e=0.14 coil=0.82 nh=1 ne=6 rmsd_ca=0.97
+  - {id: A0A6M1T1B2, len: 204, fold: irregular, tags: [no-SS]}   # h=0.01 e=0.04 coil=0.94 nh=0 ne=0 rmsd_ca=0.82
+  - {id: F0Z6V1, len: 235, fold: irregular, tags: [sparse-SS]}   # h=0.06 e=0.17 coil=0.76 nh=2 ne=11 rmsd_ca=0.93
+  - {id: A0A6C0EK74, len: 248, fold: irregular, tags: [sparse-SS]}   # h=0.18 e=0.04 coil=0.78 nh=4 ne=0 rmsd_ca=0.94
+  - {id: A0A317UB38, len: 405, fold: irregular, tags: [sparse-SS]}   # h=0.01 e=0.22 coil=0.77 nh=1 ne=15 rmsd_ca=1.86
