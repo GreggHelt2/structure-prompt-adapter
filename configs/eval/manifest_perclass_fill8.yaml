@@ -1,0 +1,30 @@
+# plan/162 residual: the 8 short per-class FILL folds (+4 pure-a / +1 pure-b / +3 a-b).
+#
+# Selected by scripts/analysis/select_short_fold_set.py from _test_split_fold_screen.json under the
+# plan/163 DSSP rule (F=0.10, helix-min 4, strand-min 3, coil guard 0.25), band 52-247, with
+# rmsd_ca < 2.0 already applied by the screen. 222 accessions excluded: every existing DB prompt plus
+# plan/164's coil28 set, so all 8 are genuinely unused and held out.
+#
+# Depth-ranked within class (pure-a by helix fraction, pure-b by strand, a-b by min(h,e)) with a length
+# spread across the band. ⚠️ Depth ranking selects EXTREMES: the pure-a picks are 96-97% helix.
+# results/111 showed how badly an unrepresentative sample misleads, so read per-class means with that
+# in mind.
+# ⚠️ The 7/class target lost its stated justification on 2026-12-01 (results/104 has 0 long irregular
+# under the plan/163 rule, so there is no matched long 7/class to pin to). 7 is a round number adequate
+# for a per-class CI, not a matched one.
+#
+# irregular needs no fill: results/111 took it to 31 folds.
+# ⛔ SOFT-ONLY. The prep script also carves a self-motif, an unused by-product here.
+
+split_id: v1_seed0_8-1-1_lenstrat
+pdb_pattern: "AF-{id}-F1-model_v4_esmfold_v1.pdb"
+
+prompts:
+  - {id: A0A1D2W4A4, len: 69, fold: a-b, tags: [plan162-fill]}   # h=0.41 e=0.42 coil=0.17 nh=2 ne=4 rmsd_ca=0.57
+  - {id: A0A7Y4YYX3, len: 175, fold: a-b, tags: [plan162-fill]}   # h=0.40 e=0.42 coil=0.18 nh=2 ne=11 rmsd_ca=1.81
+  - {id: A0A650CL02, len: 207, fold: a-b, tags: [plan162-fill]}   # h=0.37 e=0.42 coil=0.21 nh=5 ne=13 rmsd_ca=0.98
+  - {id: A0A3D1WKC0, len: 73, fold: all-a, tags: [plan162-fill]}   # h=0.97 e=0.00 coil=0.03 nh=1 ne=0 rmsd_ca=1.14
+  - {id: A0A379GJ02, len: 106, fold: all-a, tags: [plan162-fill]}   # h=0.97 e=0.00 coil=0.03 nh=2 ne=0 rmsd_ca=1.31
+  - {id: E2CIW8, len: 160, fold: all-a, tags: [plan162-fill]}   # h=0.96 e=0.00 coil=0.04 nh=2 ne=0 rmsd_ca=0.95
+  - {id: A0A1Q9MXZ9, len: 226, fold: all-a, tags: [plan162-fill]}   # h=0.96 e=0.00 coil=0.04 nh=2 ne=0 rmsd_ca=1.48
+  - {id: A0A803KF97, len: 158, fold: all-b, tags: [plan162-fill]}   # h=0.00 e=0.86 coil=0.14 nh=0 ne=18 rmsd_ca=0.42
