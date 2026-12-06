@@ -1,0 +1,31 @@
+# Per-class soft-only adherence eval prompt set: long half (18 folds).
+#
+# Structured fold classes (pure-a=7 / pure-b=10 / a-b=1), drawn from the CDDB test split and labeled by DSSP
+# secondary-structure content. Design length == fold length. Each fold's length and `fold` class
+# are verified against the DSSP screen at generation time.
+#
+# Soft-only, whole-chain self-prompt: no Fixed Motif and no contig. The prep script's self-motif
+# carve is an unused by-product here (as in manifest_coil28.yaml).
+
+split_id: v1_seed0_8-1-1_lenstrat
+pdb_pattern: "AF-{id}-F1-model_v4_esmfold_v1.pdb"
+
+prompts:
+  - {id: A0A522XPK0, len: 210, fold: pure-a}   # h=0.95 e=0.00 coil=0.05 nh=5 ne=0 rmsd_ca=1.33
+  - {id: A0A0M4BLG6, len: 233, fold: pure-a}   # h=0.95 e=0.00 coil=0.05 nh=3 ne=0 rmsd_ca=1.88
+  - {id: A0A4R0MTF1, len: 274, fold: pure-a}   # h=0.92 e=0.00 coil=0.08 nh=5 ne=0 rmsd_ca=0.94
+  - {id: A0A2G9M8A7, len: 313, fold: pure-a}   # h=0.89 e=0.00 coil=0.11 nh=12 ne=0 rmsd_ca=1.98
+  - {id: A0A2E1JZV1, len: 322, fold: pure-a}   # h=0.90 e=0.00 coil=0.10 nh=9 ne=0 rmsd_ca=1.54
+  - {id: A0A7G8I2H2, len: 344, fold: pure-a}   # h=0.86 e=0.00 coil=0.14 nh=14 ne=0 rmsd_ca=1.51
+  - {id: A0A7S0BVW5, len: 379, fold: pure-a}   # h=0.88 e=0.00 coil=0.12 nh=15 ne=0 rmsd_ca=1.77
+  - {id: A0A210PMJ1, len: 219, fold: pure-b}   # h=0.00 e=0.74 coil=0.26 nh=0 ne=41 rmsd_ca=1.29
+  - {id: A0A6L7XS69, len: 230, fold: pure-b}   # h=0.02 e=0.64 coil=0.34 nh=1 ne=26 rmsd_ca=1.01
+  - {id: A0A1Y5KHI2, len: 247, fold: pure-b}   # h=0.00 e=0.75 coil=0.25 nh=0 ne=16 rmsd_ca=1.72
+  - {id: A0A1I1RWX9, len: 279, fold: pure-b}   # h=0.01 e=0.60 coil=0.39 nh=0 ne=21 rmsd_ca=0.93
+  - {id: A0A3B0SAU4, len: 280, fold: pure-b}   # h=0.04 e=0.57 coil=0.39 nh=1 ne=15 rmsd_ca=1.93
+  - {id: A0A1R2BYS8, len: 316, fold: pure-b}   # h=0.05 e=0.54 coil=0.41 nh=2 ne=21 rmsd_ca=1.74
+  - {id: A0A2V9VYH1, len: 335, fold: pure-b}   # h=0.06 e=0.55 coil=0.39 nh=2 ne=25 rmsd_ca=1.36
+  - {id: B6AE60, len: 341, fold: pure-b}   # h=0.07 e=0.53 coil=0.40 nh=1 ne=19 rmsd_ca=1.95
+  - {id: A0A7C5DZ02, len: 378, fold: pure-b}   # h=0.02 e=0.63 coil=0.35 nh=1 ne=38 rmsd_ca=0.80
+  - {id: A0A1M6FC09, len: 400, fold: pure-b}   # h=0.10 e=0.61 coil=0.29 nh=1 ne=42 rmsd_ca=1.44
+  - {id: A0A1R1AKY2, len: 204, fold: a-b}   # h=0.35 e=0.36 coil=0.29 nh=4 ne=9 rmsd_ca=1.06
