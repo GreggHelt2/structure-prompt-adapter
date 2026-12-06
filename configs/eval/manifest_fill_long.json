@@ -1,0 +1,125 @@
+{
+ "_spec": "Long-half soft-only self-prompt per-class adherence prompt set. Matches the longfold_steer manifest schema (run_longfold_steer.sh reads spa_ckpt/lambda_scale/num_designs/num_seqs/seeds/prompts). Soft-only, no motif, eval.length = fold length, contract-v3 K=1 (num_designs=1, 8 seeds).",
+ "soft_only": true,
+ "self_prompt": true,
+ "motif": null,
+ "spa_ckpt": "checkpoints/spa-Nx1536-uncond/spa_C_final.pt",
+ "sampler_arm": "rfd3",
+ "lambda_scale": 1,
+ "num_designs": 1,
+ "num_seqs": 8,
+ "seeds": [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7
+ ],
+ "stage2_draws": 8,
+ "proteinmpnn": {
+  "seed": 42,
+  "sampling_temp": 0.1,
+  "weights": "v_48_020"
+ },
+ "of3": {
+  "msa_free": true,
+  "batch_size": 8,
+  "runner_yaml": "of3_nokernel.yml"
+ },
+ "prompt_cache_source": "esm3_cache.tar (all 18 verified present 2026-12-06)",
+ "prompts": [
+  {
+   "id": "A0A522XPK0",
+   "length": 210,
+   "fold_class": "pure-a"
+  },
+  {
+   "id": "A0A0M4BLG6",
+   "length": 233,
+   "fold_class": "pure-a"
+  },
+  {
+   "id": "A0A4R0MTF1",
+   "length": 274,
+   "fold_class": "pure-a"
+  },
+  {
+   "id": "A0A2G9M8A7",
+   "length": 313,
+   "fold_class": "pure-a"
+  },
+  {
+   "id": "A0A2E1JZV1",
+   "length": 322,
+   "fold_class": "pure-a"
+  },
+  {
+   "id": "A0A7G8I2H2",
+   "length": 344,
+   "fold_class": "pure-a"
+  },
+  {
+   "id": "A0A7S0BVW5",
+   "length": 379,
+   "fold_class": "pure-a"
+  },
+  {
+   "id": "A0A210PMJ1",
+   "length": 219,
+   "fold_class": "pure-b"
+  },
+  {
+   "id": "A0A6L7XS69",
+   "length": 230,
+   "fold_class": "pure-b"
+  },
+  {
+   "id": "A0A1Y5KHI2",
+   "length": 247,
+   "fold_class": "pure-b"
+  },
+  {
+   "id": "A0A1I1RWX9",
+   "length": 279,
+   "fold_class": "pure-b"
+  },
+  {
+   "id": "A0A3B0SAU4",
+   "length": 280,
+   "fold_class": "pure-b"
+  },
+  {
+   "id": "A0A1R2BYS8",
+   "length": 316,
+   "fold_class": "pure-b"
+  },
+  {
+   "id": "A0A2V9VYH1",
+   "length": 335,
+   "fold_class": "pure-b"
+  },
+  {
+   "id": "B6AE60",
+   "length": 341,
+   "fold_class": "pure-b"
+  },
+  {
+   "id": "A0A7C5DZ02",
+   "length": 378,
+   "fold_class": "pure-b"
+  },
+  {
+   "id": "A0A1M6FC09",
+   "length": 400,
+   "fold_class": "pure-b"
+  },
+  {
+   "id": "A0A1R1AKY2",
+   "length": 204,
+   "fold_class": "a-b"
+  }
+ ]
+}

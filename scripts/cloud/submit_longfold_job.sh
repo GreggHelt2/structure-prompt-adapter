@@ -62,6 +62,7 @@ add_env PROJECT "${PROJECT}"
 add_env BUCKET "${BUCKET}"
 add_env REPO_REF "${REPO_REF}"
 # long-fold steering knobs (omitted-when-empty -> run_longfold_steer.sh defaults apply):
+add_env MANIFEST_REL "${MANIFEST_REL:-}"  # repo-relative manifest JSON; empty = runner default (manifest_longfold_steer.json)
 add_env STAGE "${STAGE:-}"
 add_env SUBSET_IDS "${SUBSET_IDS:-}"   # comma list of fold ids -> run only these (region split / smoke); empty = all 28
 add_env ARM "${ARM:-}"                 # default rfd3 (200/0.6) in the runner
