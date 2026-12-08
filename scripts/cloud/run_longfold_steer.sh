@@ -90,18 +90,22 @@ if [ ! -d "$ESM3_CACHE_DIR" ] || [ -z "$(ls -A "$ESM3_CACHE_DIR" 2>/dev/null)" ]
   log "load ESM3 cache: $CACHE_TAR -> $ESM3_CACHE_DIR"
   GCLOUD="$(command -v gcloud)" bash "$SPA_REPO/scripts/cloud/load_cache.sh" "$CACHE_TAR" "$ESM3_CACHE_DIR"
 fi
-# Bundle-cache naming bridge (plan/167 §11): the perclass bundle stores <id>.pt, but STEM() looks up
-# AF-<id>-F1-model_v4_esmfold_v1.pt. Symlink the AF- name for any bare-<id>.pt the bundle shipped.
-# No-op for the full esm3_cache.tar (already AF- named, so nothing matches the bare-<id> pattern).
+# Bundle-cache naming bridge (plan/167 §11): STEM() looks up $ESM3_CACHE_DIR/AF-<id>-F1-model_v4_esmfold_v1.pt
+# at the TOP level. The perclass bundle untars into a SUBDIR (perclass_chosen_v1/<id>.pt), so find every .pt
+# RECURSIVELY and symlink it to its top-level STEM name. For the flat full esm3_cache.tar (already AF- at top
+# level) the target IS the file, so it is skipped (no-op).
 nlink=0
-for pt in "$ESM3_CACHE_DIR"/*.pt; do
-  [ -e "$pt" ] || continue
-  b="$(basename "$pt" .pt)"
-  case "$b" in AF-*) continue;; esac           # already the STEM name
-  af="$ESM3_CACHE_DIR/AF-${b}-F1-model_v4_esmfold_v1.pt"
-  [ -e "$af" ] || { ln -s "$pt" "$af" && nlink=$((nlink+1)); }
-done
-[ "$nlink" -gt 0 ] && log "bundle-cache bridge: symlinked $nlink <id>.pt -> AF-<id>-F1-model_v4_esmfold_v1.pt"
+while IFS= read -r pt; do
+  base="$(basename "$pt" .pt)"
+  case "$base" in
+    AF-*-F1-model_v4_esmfold_v1) stem="$base" ;;        # already stem-named (flat full-tar)
+    *) stem="AF-${base}-F1-model_v4_esmfold_v1" ;;       # bare <id> (the perclass bundle)
+  esac
+  tgt="$ESM3_CACHE_DIR/$stem.pt"
+  [ "$pt" = "$tgt" ] && continue                         # already correctly placed at top level
+  [ -e "$tgt" ] || { ln -s "$pt" "$tgt" && nlink=$((nlink+1)); }
+done < <(find "$ESM3_CACHE_DIR" -name '*.pt')
+[ "$nlink" -gt 0 ] && log "bundle-cache bridge: linked $nlink .pt -> top-level AF-<id>-F1-model_v4_esmfold_v1.pt (STEM lookup)"
 log "ESM3 cache: $(find "$ESM3_CACHE_DIR" -name '*.pt' 2>/dev/null | wc -l) .pt present"
 
 # --- Config from the manifest (in the cloned repo) ---
