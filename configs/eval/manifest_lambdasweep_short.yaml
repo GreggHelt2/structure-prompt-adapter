@@ -1,0 +1,69 @@
+# Per-class soft-only lambda-sweep prompt set: short half (60 structured folds).
+# Structured fold classes (pure-a / pure-b / a-b), CDDB test split, DSSP-labeled. Design length == fold length.
+# Per-class lambda dose-response: spa arms at scalar lambda in {0.5, 2.0, ...}; baselines (lambda=0) reused.
+# ESM3 prompt caches: the perclass_chosen_v1 bundle (gs://genomancer-spa-cache/prompt_caches/perclass_chosen_v1.tar).
+
+split_id: v1_seed0_8-1-1_lenstrat
+pdb_pattern: "AF-{id}-F1-model_v4_esmfold_v1.pdb"
+
+prompts:
+  - {id: A0A1W1DRF6, len: 60, fold: a-b}
+  - {id: A0A7C7TIE1, len: 62, fold: a-b}
+  - {id: A0A1D2W4A4, len: 69, fold: a-b}
+  - {id: A0A158E012, len: 74, fold: a-b}
+  - {id: A0A6G7K7X6, len: 81, fold: a-b}
+  - {id: A0A2E1WZG4, len: 89, fold: a-b}
+  - {id: A0A0C5RN07, len: 100, fold: a-b}
+  - {id: A0A2H6E9R7, len: 111, fold: a-b}
+  - {id: A0A662VGC6, len: 124, fold: a-b}
+  - {id: A0A4Q5EPM3, len: 131, fold: a-b}
+  - {id: D2R394, len: 135, fold: a-b}
+  - {id: A0A1G1BMT1, len: 145, fold: a-b}
+  - {id: A0A522W419, len: 150, fold: a-b}
+  - {id: A0A497MCG9, len: 154, fold: a-b}
+  - {id: A0A372NPW6, len: 165, fold: a-b}
+  - {id: B5IN95, len: 174, fold: a-b}
+  - {id: A0A7Y4YYX3, len: 175, fold: a-b}
+  - {id: A0A6J8EPQ1, len: 181, fold: a-b}
+  - {id: A0A1M4TMK5, len: 185, fold: a-b}
+  - {id: A0A662UE42, len: 195, fold: a-b}
+  - {id: A0A1X7NTP0, len: 52, fold: pure-a}
+  - {id: A0A1X1FCE9, len: 60, fold: pure-a}
+  - {id: A0A417UKT9, len: 64, fold: pure-a}
+  - {id: A0A3D1WKC0, len: 73, fold: pure-a}
+  - {id: A0A7Z9IIQ7, len: 77, fold: pure-a}
+  - {id: A0A8B6FWB9, len: 90, fold: pure-a}
+  - {id: A0A1L3MVN7, len: 98, fold: pure-a}
+  - {id: A0A410JSY1, len: 101, fold: pure-a}
+  - {id: A0A379GJ02, len: 106, fold: pure-a}
+  - {id: A0A497RSG0, len: 118, fold: pure-a}
+  - {id: A0A1H1F977, len: 124, fold: pure-a}
+  - {id: A0A2C7A9F6, len: 134, fold: pure-a}
+  - {id: A0A4P9Y090, len: 145, fold: pure-a}
+  - {id: A0A2X2KHU0, len: 151, fold: pure-a}
+  - {id: A0A7Z8L7H3, len: 157, fold: pure-a}
+  - {id: E2CIW8, len: 160, fold: pure-a}
+  - {id: A0A1W1WTG7, len: 168, fold: pure-a}
+  - {id: A0A6P6Y504, len: 174, fold: pure-a}
+  - {id: A0A2N9P936, len: 183, fold: pure-a}
+  - {id: A0A1G1LWA6, len: 197, fold: pure-a}
+  - {id: A0A540NA51, len: 59, fold: pure-b}
+  - {id: J8VN54, len: 67, fold: pure-b}
+  - {id: A0A5C8EQY9, len: 82, fold: pure-b}
+  - {id: A0A6A0D1E8, len: 87, fold: pure-b}
+  - {id: A0A3P5VTL4, len: 88, fold: pure-b}
+  - {id: A0A090ME36, len: 90, fold: pure-b}
+  - {id: A0A822AAV8, len: 97, fold: pure-b}
+  - {id: A0A0N0Z7B1, len: 101, fold: pure-b}
+  - {id: A0A7S1B8G4, len: 105, fold: pure-b}
+  - {id: A0A210PIX6, len: 119, fold: pure-b}
+  - {id: A0A6P1U7L6, len: 121, fold: pure-b}
+  - {id: A0A1B0VJB1, len: 125, fold: pure-b}
+  - {id: A0A7S3EB45, len: 125, fold: pure-b}
+  - {id: A0A7J4FY83, len: 139, fold: pure-b}
+  - {id: A0A7J6U028, len: 149, fold: pure-b}
+  - {id: A0A803KF97, len: 158, fold: pure-b}
+  - {id: A0A401TES3, len: 161, fold: pure-b}
+  - {id: A0A135ZL90, len: 176, fold: pure-b}
+  - {id: A0A1G4SKL0, len: 179, fold: pure-b}
+  - {id: A0A3C1T8X1, len: 188, fold: pure-b}
