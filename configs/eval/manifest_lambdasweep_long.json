@@ -1,0 +1,335 @@
+{
+  "_spec": "Per-class lambda dose-response, LONG half (60 folds). Matches the longfold_steer manifest schema (run_longfold_steer.sh reads spa_ckpt/lambda_scale/num_designs/num_seqs/seeds/prompts). Soft-only, no motif, eval.length=fold length, contract-v3 K=1 (num_designs=1, 8 seeds). SWEEP: run with LAMBDAS=0.5,2.0 SCALAR_LAMBDA=1 so each (fold,lambda) cell records a SCALAR lambda_scale (plan/167).",
+  "soft_only": true,
+  "self_prompt": true,
+  "motif": null,
+  "spa_ckpt": "checkpoints/spa-Nx1536-uncond/spa_C_final.pt",
+  "sampler_arm": "rfd3",
+  "lambda_scale": 1,
+  "num_designs": 1,
+  "num_seqs": 8,
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "stage2_draws": 8,
+  "proteinmpnn": {
+    "seed": 42,
+    "sampling_temp": 0.1,
+    "weights": "v_48_020"
+  },
+  "of3": {
+    "msa_free": true,
+    "batch_size": 8,
+    "runner_yaml": "of3_nokernel.yml"
+  },
+  "prompt_cache_source": "esm3_cache.tar (full CDDB; all 60 long folds present)",
+  "prompts": [
+    {
+      "id": "A0A1R1AKY2",
+      "length": 204,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A650CL02",
+      "length": 207,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "H1SDK8",
+      "length": 210,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A1X0IID6",
+      "length": 247,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A7X9IJ69",
+      "length": 258,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A7Y5R311",
+      "length": 262,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A7J9AIS2",
+      "length": 268,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A100VYQ9",
+      "length": 285,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A329UWQ0",
+      "length": 288,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "Q4C8K9",
+      "length": 294,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A3Q8UBG3",
+      "length": 295,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A1J5JLG0",
+      "length": 306,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A0A1U9P9",
+      "length": 317,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A410MLZ1",
+      "length": 322,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A1T2KZE4",
+      "length": 335,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "V6DV60",
+      "length": 347,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A8A3TWW5",
+      "length": 353,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A0Q9IME1",
+      "length": 358,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A2P6S8K9",
+      "length": 365,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A2V8GJC1",
+      "length": 374,
+      "fold_class": "a-b"
+    },
+    {
+      "id": "A0A7C9GW19",
+      "length": 206,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A522XPK0",
+      "length": 210,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A1Q9MXZ9",
+      "length": 226,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A0M4BLG6",
+      "length": 233,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A2G9SG26",
+      "length": 266,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A4R0MTF1",
+      "length": 274,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A7H1NU56",
+      "length": 278,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A7C5U2Z0",
+      "length": 291,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A7W1F6F8",
+      "length": 295,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A7V6IU77",
+      "length": 308,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A6I9YY66",
+      "length": 312,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A2G9M8A7",
+      "length": 313,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A2E1JZV1",
+      "length": 322,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A1R2C520",
+      "length": 326,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A849EQ42",
+      "length": 326,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A355SI89",
+      "length": 342,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A7G8I2H2",
+      "length": 344,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A497MDD1",
+      "length": 348,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A843G9I8",
+      "length": 373,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A7S0BVW5",
+      "length": 379,
+      "fold_class": "pure-a"
+    },
+    {
+      "id": "A0A210PMJ1",
+      "length": 219,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A6L7XS69",
+      "length": 230,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A1Y5KHI2",
+      "length": 247,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A5C5SUD0",
+      "length": 269,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A0G4GUJ9",
+      "length": 277,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A401RM21",
+      "length": 278,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A1I1RWX9",
+      "length": 279,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A3B0SAU4",
+      "length": 280,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A6M5Z3I7",
+      "length": 283,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A7V2HEV7",
+      "length": 303,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A1R2BYS8",
+      "length": 316,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A3M6NGK0",
+      "length": 324,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A7W7YA90",
+      "length": 327,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A2V9VYH1",
+      "length": 335,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A090X6H5",
+      "length": 337,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "B6AE60",
+      "length": 341,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A660TJT3",
+      "length": 345,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A1Q3N3V2",
+      "length": 351,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A7C5DZ02",
+      "length": 378,
+      "fold_class": "pure-b"
+    },
+    {
+      "id": "A0A1M6FC09",
+      "length": 400,
+      "fold_class": "pure-b"
+    }
+  ]
+}

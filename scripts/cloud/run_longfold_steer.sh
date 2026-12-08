@@ -107,21 +107,37 @@ OF3_BATCH_SHIM="$SPA_REPO/scripts/eval/of3_batch_patch.py"
 STEM(){ echo "AF-$1-F1-model_v4_esmfold_v1"; }
 log "config: stage=$STAGE spa_ckpt=$SPA_CKPT_REL lambda=$LAM conditions=$CONDS K=$K N=$NSEQ seeds=$SEEDS arm=$ARM subset=${SUBSET_IDS:-ALL} restag=${RESTAG:-none}"
 
-# --- Per-fold loop (id<TAB>length) ---
+# --- plan/167 SWEEP + LANING knobs (default off = legacy serial single-arm behaviour) ---
+SCALAR_LAMBDA="${SCALAR_LAMBDA:-}"   # set=1 -> each lambda is a SCALAR cell (eval.lambda_scale=<x>, not a list), per-lambda out dir
+FOLD_LANES="${FOLD_LANES:-1}"        # >1 -> run this many (fold,lambda) cells CONCURRENTLY on the one 80 GiB H100
+if [ -n "$SCALAR_LAMBDA" ]; then LAM_CELLS="$(echo "$LAM" | tr ',' ' ')"; else LAM_CELLS="$LAM"; fi
+if [ "$FOLD_LANES" -gt 1 ]; then
+  # VRAM-safe P: reserved MiB ~= 1643 + 0.1573*L^2 (measured gen footprint incl. model; dev plan/100 3.5), 80 GiB budget.
+  MAXL=$(python -c "import json;print(max(p['length'] for p in json.load(open('$MAN'))['prompts']))")
+  PMAX=$(python -c "print(int(81920/(1643+0.1573*$MAXL**2)))")
+  log "FOLD_LANES=$FOLD_LANES; footprint-safe P at the longest fold L=$MAXL is ~$PMAX (80 GiB budget); the smoke validates VRAM"
+  [ "$FOLD_LANES" -gt "$PMAX" ] && log "⚠️ FOLD_LANES ($FOLD_LANES) > footprint-safe ~$PMAX at L=$MAXL; OOM risk, rely on the smoke"
+fi
+
+# --- Per-(fold,lambda)-cell loop (id<TAB>length), fold-laned FOLD_LANES at a time ---
 python -c "import json,os
 sub=set(x for x in os.environ.get('SUBSET_IDS','').split(',') if x)
 for p in json.load(open('$MAN'))['prompts']:
     if not sub or p['id'] in sub: print(p['id']+chr(9)+str(p['length']))" > "$OUT/prompts.tsv"
 spa_require_sampler_arm "${BASH_SOURCE[0]}"   # expands $ARM -> SAMPLER_ARGS (same as run_eval.sh)
-n=0; ok=0
-while IFS=$'\t' read -r id len; do
-  n=$((n+1)); po="$OUT/$id"; stem="$(STEM "$id")"
-  pt="$ESM3_CACHE_DIR/$stem.pt"; pdb="$PDB_DIR/$stem.pdb"
-  [ -f "$pt" ]  || { log "[$n] $id FAILED: cache tensor missing ($pt)"; continue; }
-  [ -f "$pdb" ] || { log "[$n] $id FAILED: reference PDB missing ($pdb)"; continue; }
-  log "[$n] fold $id (L=$len, soft-only self-prompt, stage=$STAGE)"
-  ARGS=( variant=C_n_by_1536 hardware=cloud_h100
-         "eval.conditions=$CONDS" "eval.lambda_scale=[$LAM]"
+# run ONE (fold, lambda) cell. run_cell <id> <len> <lam> <po> <rtag>
+run_cell () {
+  local id=$1 len=$2 lam=$3 po=$4 rtag=$5 stem; stem="$(STEM "$id")"
+  local pt="$ESM3_CACHE_DIR/$stem.pt" pdb="$PDB_DIR/$stem.pdb"
+  [ -f "$pt" ]  || { log "$id/l$lam FAILED: cache tensor missing ($pt)"; return 1; }
+  [ -f "$pdb" ] || { log "$id/l$lam FAILED: reference PDB missing ($pdb)"; return 1; }
+  local LAMARG CONDARG
+  # SCALAR_LAMBDA: config-authoritative scalar (plan/167); else the legacy list [$lam] (name-lambda path).
+  if [ -n "$SCALAR_LAMBDA" ]; then LAMARG="eval.lambda_scale=$lam"; CONDARG="eval.conditions=[spa]";
+  else LAMARG="eval.lambda_scale=[$lam]"; CONDARG="eval.conditions=$CONDS"; fi
+  log "cell $id/l$lam (L=$len, soft-only self-prompt, stage=$STAGE)"
+  local ARGS=( variant=C_n_by_1536 hardware=cloud_h100
+         "$CONDARG" "$LAMARG"
          "eval.num_designs=$K" "eval.seeds=$SEEDS"
          "${SAMPLER_ARGS[@]}"
          eval.deterministic=true
@@ -144,16 +160,34 @@ while IFS=$'\t' read -r id len; do
   else
     ARGS+=( "eval.flywheel.inverse_fold=false" )
   fi
+  mkdir -p "$po"
   if [ -n "${DRY_RUN:-}" ]; then
-    python "$SPA_REPO/scripts/eval/run_flywheel.py" --cfg job "${ARGS[@]}" >/dev/null 2>"$OUT/$id.dry.err" \
-      && { log "[$n] $id DRY_RUN parse OK"; ok=$((ok+1)); } || { log "[$n] $id DRY_RUN parse FAILED"; tail -5 "$OUT/$id.dry.err" >&2; }
+    python "$SPA_REPO/scripts/eval/run_flywheel.py" --cfg job "${ARGS[@]}" >/dev/null 2>"$po.dry.err" \
+      && { log "$id/l$lam DRY_RUN parse OK"; touch "$po/.CELL_DONE"; } || { log "$id/l$lam DRY_RUN parse FAILED"; tail -5 "$po.dry.err" >&2; return 1; }
     spa_push_results "$po" "$RESULTS_URI/$STAGE/cells" "$PUSH_MODE"   # prints the planned upload under DRY_RUN
-    continue
+    return 0
   fi
   python "$SPA_REPO/scripts/eval/run_flywheel.py" "${ARGS[@]}" </dev/null \
-    && { ok=$((ok+1)); gcloud storage cp "$po/flywheel_results.json" "$RESULTS_URI/$STAGE/$id$RESTAG.json" 2>/dev/null; \
+    && { gcloud storage cp "$po/flywheel_results.json" "$RESULTS_URI/$STAGE/$id$rtag.json" 2>/dev/null; \
          spa_push_results "$po" "$RESULTS_URI/$STAGE/cells" "$PUSH_MODE"; \
-         log "[$n] $id OK -> $RESULTS_URI/$STAGE/$id$RESTAG.json + structures"; } \
-    || log "[$n] $id FAILED (continuing)"
+         touch "$po/.CELL_DONE"; log "$id/l$lam OK -> $RESULTS_URI/$STAGE/$id$rtag.json + structures"; } \
+    || { log "$id/l$lam FAILED (continuing)"; return 1; }
+}
+
+# --- dispatch: (fold x lambda) cells, FOLD_LANES at a time (default FOLD_LANES=1 = serial, legacy) ---
+ncell=0
+while IFS=$'\t' read -r id len; do
+  for lam in $LAM_CELLS; do
+    ncell=$((ncell+1))
+    if [ -n "$SCALAR_LAMBDA" ]; then po="$OUT/${id}_l${lam}"; rtag="_l${lam}"; else po="$OUT/$id"; rtag="$RESTAG"; fi
+    if [ "$FOLD_LANES" -gt 1 ]; then
+      run_cell "$id" "$len" "$lam" "$po" "$rtag" &
+      while [ "$(jobs -rp | wc -l)" -ge "$FOLD_LANES" ]; do wait -n; done
+    else
+      run_cell "$id" "$len" "$lam" "$po" "$rtag"
+    fi
+  done
 done < "$OUT/prompts.tsv"
-log "===== LONGFOLD-STEER $STAGE DONE: $ok/$n folds -> $RESULTS_URI/$STAGE ====="
+wait
+ok=$(find "$OUT" -name .CELL_DONE 2>/dev/null | wc -l)
+log "===== LONGFOLD-STEER $STAGE DONE: $ok/$ncell cells -> $RESULTS_URI/$STAGE ====="

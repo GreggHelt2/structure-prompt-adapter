@@ -69,6 +69,8 @@ add_env ARM "${ARM:-}"                 # default rfd3 (200/0.6) in the runner
 add_env SEEDS "${SEEDS:-}"             # default [0,1] adherence / [0] designability in the runner
 add_env LAMBDAS "${LAMBDAS:-}"         # comma list -> eval.lambda_scale sweep, e.g. "1.5,2" (empty = manifest default 1); plan/153 §9 #4 (G0)
 add_env CONDITIONS "${CONDITIONS:-}"   # empty: a LAMBDAS sweep runs SPA-only [spa] (reuse the {0,1} baseline), else [baseline,spa]
+add_env SCALAR_LAMBDA "${SCALAR_LAMBDA:-}"   # set=1 -> per-(fold,lambda) SCALAR eval.lambda_scale + per-lambda out dir (plan/167)
+add_env FOLD_LANES "${FOLD_LANES:-}"         # >1 -> fold-lane this many (fold,lambda) cells concurrently on the one H100 (plan/167)
 add_env PREP_URI "${PREP_URI:-}"
 add_env RESULTS_URI "${RESULTS_URI:-}"
 # tensor-extract job knobs (run_extract_prompt_tensors.sh):
