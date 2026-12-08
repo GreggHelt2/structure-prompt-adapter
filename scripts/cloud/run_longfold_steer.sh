@@ -43,6 +43,7 @@ MANIFEST_REL="${MANIFEST_REL:-configs/eval/manifest_longfold_steer.json}"
 SCRATCH="${SCRATCH:-/workspace}"
 ESM3_CACHE_DIR="${ESM3_CACHE_DIR:-$SCRATCH/esm3_cache}"
 DATA_DIR="${DATA_DIR:-$SCRATCH/data}"       # CDDB download + untar (PDB_DIR detected under it)
+GEN_ONLY="${GEN_ONLY:-}"   # set=1 -> GENERATE + upload structures only: NO CDDB pull, NO inline adherence TM (prompt_struct omitted, flywheel skips adherence; scored LATER on the A5000). plan/167 §11 design B.
 OUT="$SCRATCH/longfold_out"
 
 log(){ echo "[$(date -u +%H:%M:%S)] $*"; }
@@ -67,20 +68,40 @@ gcloud storage cp "$RFD3_CKPT_URI" /workspace/weights/rfd3_latest.ckpt
 gcloud storage cp "$BUCKET/$SPA_CKPT_REL" /workspace/weights/spa.pt
 [ "$STAGE" = "designability" ] && gcloud storage cp "$OF3_CKPT_URI" /workspace/weights/of3-p2-155k.pt
 
-# --- CDDB PDBs: pull + untar from NGC (ESTABLISHED run_train.sh pattern; reference for prompt_struct) ---
-log "downloading CDDB from NGC -> $DATA_DIR"
-ngc registry resource download-version "$NGC_RESOURCE" --dest "$DATA_DIR"
-TARBALL="$(find "$DATA_DIR" -name 'atomistica_cd_dataset.tar.gz' | head -1)"
-log "untarring $TARBALL"
-tar -xzf "$TARBALL" -C "$DATA_DIR"
-PDB_DIR="$(find "$DATA_DIR" -type d -name pdb | head -1)"
-log "CDDB PDB dir: $PDB_DIR ($(ls "$PDB_DIR" 2>/dev/null | wc -l) files)"
+# --- CDDB PDBs: reference for inline adherence (prompt_struct). GEN_ONLY (plan/167 §11 design B) SKIPS this:
+#     generate-only needs no reference PDB, so the full ~455k-PDB CDDB pull + untar is avoided entirely
+#     (saves the pull time AND the NVMe RAID0 pressure of ESM3 cache + full CDDB). PDBs are scored locally. ---
+if [ -n "$GEN_ONLY" ]; then
+  PDB_DIR=""
+  log "GEN_ONLY=1: skipping the CDDB pull/untar (no inline adherence; structures scored locally on the A5000)"
+else
+  log "downloading CDDB from NGC -> $DATA_DIR"
+  ngc registry resource download-version "$NGC_RESOURCE" --dest "$DATA_DIR"
+  TARBALL="$(find "$DATA_DIR" -name 'atomistica_cd_dataset.tar.gz' | head -1)"
+  log "untarring $TARBALL"
+  tar -xzf "$TARBALL" -C "$DATA_DIR"
+  PDB_DIR="$(find "$DATA_DIR" -type d -name pdb | head -1)"
+  log "CDDB PDB dir: $PDB_DIR ($(ls "$PDB_DIR" 2>/dev/null | wc -l) files)"
+fi
 
-# --- ESM3 prompt cache: hydrate the full tar to NVMe once (ESTABLISHED pattern; load_cache.sh) ---
+# --- ESM3 prompt cache: hydrate CACHE_TAR to NVMe once (ESTABLISHED pattern; load_cache.sh).
+#     plan/167 sets CACHE_TAR to the 172 MiB perclass_chosen_v1 bundle instead of the 234 GiB esm3_cache.tar. ---
 if [ ! -d "$ESM3_CACHE_DIR" ] || [ -z "$(ls -A "$ESM3_CACHE_DIR" 2>/dev/null)" ]; then
   log "load ESM3 cache: $CACHE_TAR -> $ESM3_CACHE_DIR"
   GCLOUD="$(command -v gcloud)" bash "$SPA_REPO/scripts/cloud/load_cache.sh" "$CACHE_TAR" "$ESM3_CACHE_DIR"
 fi
+# Bundle-cache naming bridge (plan/167 §11): the perclass bundle stores <id>.pt, but STEM() looks up
+# AF-<id>-F1-model_v4_esmfold_v1.pt. Symlink the AF- name for any bare-<id>.pt the bundle shipped.
+# No-op for the full esm3_cache.tar (already AF- named, so nothing matches the bare-<id> pattern).
+nlink=0
+for pt in "$ESM3_CACHE_DIR"/*.pt; do
+  [ -e "$pt" ] || continue
+  b="$(basename "$pt" .pt)"
+  case "$b" in AF-*) continue;; esac           # already the STEM name
+  af="$ESM3_CACHE_DIR/AF-${b}-F1-model_v4_esmfold_v1.pt"
+  [ -e "$af" ] || { ln -s "$pt" "$af" && nlink=$((nlink+1)); }
+done
+[ "$nlink" -gt 0 ] && log "bundle-cache bridge: symlinked $nlink <id>.pt -> AF-<id>-F1-model_v4_esmfold_v1.pt"
 log "ESM3 cache: $(find "$ESM3_CACHE_DIR" -name '*.pt' 2>/dev/null | wc -l) .pt present"
 
 # --- Config from the manifest (in the cloned repo) ---
@@ -117,6 +138,13 @@ if [ "$FOLD_LANES" -gt 1 ]; then
   PMAX=$(python -c "print(int(81920/(1643+0.1573*$MAXL**2)))")
   log "FOLD_LANES=$FOLD_LANES; footprint-safe P at the longest fold L=$MAXL is ~$PMAX (80 GiB budget); the smoke validates VRAM"
   [ "$FOLD_LANES" -gt "$PMAX" ] && log "⚠️ FOLD_LANES ($FOLD_LANES) > footprint-safe ~$PMAX at L=$MAXL; OOM risk, rely on the smoke"
+  # The fold-lanes run CONCURRENTLY, so the per-process generation mutex (spa.eval.gpu_lock, engaged by
+  # run_flywheel via flywheel.py:37) would SERIALIZE them (plan/167 §11 bug 1: the cancelled smoke showed
+  # lane 2 waiting on lane 1's lock). Disable it: the lanes are VRAM-bounded by the footprint-safe P above,
+  # which is exactly what the mutex otherwise guards. SPA_GEN_LOCK_REASON is required (gpu_lock.py:61).
+  export SPA_GEN_LOCK=0
+  export SPA_GEN_LOCK_REASON="FOLD_LANES=$FOLD_LANES VRAM-bounded by footprint-safe P~$PMAX on the 80GiB H100 (plan/167 §11); concurrent generation is safe"
+  log "FOLD_LANES>1: generation mutex DISABLED so the lanes run concurrently (VRAM-bounded, not serialized)"
 fi
 
 # --- Per-(fold,lambda)-cell loop (id<TAB>length), fold-laned FOLD_LANES at a time ---
@@ -130,7 +158,8 @@ run_cell () {
   local id=$1 len=$2 lam=$3 po=$4 rtag=$5 stem; stem="$(STEM "$id")"
   local pt="$ESM3_CACHE_DIR/$stem.pt" pdb="$PDB_DIR/$stem.pdb"
   [ -f "$pt" ]  || { log "$id/l$lam FAILED: cache tensor missing ($pt)"; return 1; }
-  [ -f "$pdb" ] || { log "$id/l$lam FAILED: reference PDB missing ($pdb)"; return 1; }
+  # GEN_ONLY (design B) needs no reference PDB: adherence is scored later on the A5000, not inline here.
+  [ -n "$GEN_ONLY" ] || [ -f "$pdb" ] || { log "$id/l$lam FAILED: reference PDB missing ($pdb)"; return 1; }
   local LAMARG CONDARG
   # SCALAR_LAMBDA: config-authoritative scalar (plan/167); else the legacy list [$lam] (name-lambda path).
   if [ -n "$SCALAR_LAMBDA" ]; then LAMARG="eval.lambda_scale=$lam"; CONDARG="eval.conditions=[spa]";
@@ -144,9 +173,11 @@ run_cell () {
          "eval.ckpt=/workspace/weights/spa.pt"
          "eval.prompt_cache=$pt" "eval.prompt_id=$id"
          "eval.length=$len"
-         "+eval.flywheel.prompt_struct=$pdb"
          "paths.rfd3_ckpt=/workspace/weights/rfd3_latest.ckpt"
          "eval.out_dir=$po" )
+  # Inline adherence needs the reference structure; GEN_ONLY omits it so flywheel skips adherence
+  # (flywheel.py:223-226 prints "skipping adherence" and generates cleanly) and we score locally. §11 design B.
+  [ -z "$GEN_ONLY" ] && ARGS+=( "+eval.flywheel.prompt_struct=$pdb" )
   if [ "$STAGE" = "designability" ]; then
     # bs=8: batch_patch_shim + of3_nokernel_bs8.yml (data_module_args.batch_size=8) + deterministic=false
     # (OF3Refolder RAISES if deterministic=true with a shim; src/spa/eval/openfold3.py:133-140).
