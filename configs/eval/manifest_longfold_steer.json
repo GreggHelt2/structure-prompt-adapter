@@ -1,16 +1,23 @@
 {
  "_spec": "plan/153 \u00a710 \u2014 long-prompt steering, soft-only self-prompt; matches b1_full_resolved.json schema (run_eval.sh reads spa_ckpt/lambda_scale/num_designs/num_seqs/seeds/prompts)",
+ "_k1_flip": "num_designs 8->1 + seeds [0,1]->[0..7] on 2026-12-09, per the K=1 convention (plan/100); K is part of the RFD3 reproducibility identity and parallelism is via laning, not K. The plan/153 run OF RECORD (results/104, results/105) was K=8 x seeds [0,1]; this file is now the K=1 go-forward default.",
  "soft_only": true,
  "self_prompt": true,
  "motif": null,
  "spa_ckpt": "checkpoints/spa-Nx1536-uncond/spa_C_final.pt",
  "sampler_arm": "rfd3",
  "lambda_scale": 1,
- "num_designs": 8,
+ "num_designs": 1,
  "num_seqs": 8,
  "seeds": [
   0,
-  1
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7
  ],
  "stage2_draws": 8,
  "proteinmpnn": {
