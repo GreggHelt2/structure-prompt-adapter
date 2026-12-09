@@ -57,5 +57,15 @@ spa_push_results() {
   else
     echo "[push] WARN structure push failed: $po (metrics JSON already staged separately)"
   fi
+  # ⭐ gen (GEN_ONLY, scored LOCALLY): push the per-cell RUN_PROVENANCE.json too. run_flywheel writes it
+  # to the cell out_dir, but the gen push above is *.pdb only, so it never reached GCS and the DB loader
+  # ingested sampler/variant/determinism as NULL -> the aggregator dropped the designs, forcing a manual
+  # RUN_PROVENANCE reconstruction (plan/167 §11; the same gap hit fill_long). Pushing it here makes the
+  # run SELF-DOCUMENTING. No-op for desig (cp -r already took the whole tree) or if absent.
+  if [ "$mode" = "gen" ] && [ -f "$po/RUN_PROVENANCE.json" ]; then
+    gcloud storage cp "$po/RUN_PROVENANCE.json" "$dest_parent/$leaf/" 2>/dev/null \
+      && echo "[push] staged RUN_PROVENANCE.json: $po -> $dest_parent/$leaf/" \
+      || echo "[push] WARN provenance push failed: $po/RUN_PROVENANCE.json (loader will need reconstruction)"
+  fi
   return 0
 }
