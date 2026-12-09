@@ -73,6 +73,10 @@ add_env SCALAR_LAMBDA "${SCALAR_LAMBDA:-}"   # set=1 -> per-(fold,lambda) SCALAR
 add_env FOLD_LANES "${FOLD_LANES:-}"         # >1 -> fold-lane this many (fold,lambda) cells concurrently on the one H100 (plan/167)
 add_env GEN_ONLY "${GEN_ONLY:-}"             # set=1 -> generate+upload structures ONLY: no CDDB pull, no inline adherence (scored locally); plan/167 §11 design B
 add_env CACHE_TAR "${CACHE_TAR:-}"           # override the 234 GiB esm3_cache.tar with a subset bundle, e.g. .../prompt_caches/perclass_chosen_v1.tar (plan/167 §11)
+# HARD⊕SOFT per-class knobs (plan/168; empty = soft-only behaviour, unchanged):
+add_env MOTIF_MANIFEST "${MOTIF_MANIFEST:-}"   # repo-relative manifest with count1/count2 contigs -> pin a hard self-motif in both arms (plan/168)
+add_env MOTIF_COUNTS "${MOTIF_COUNTS:-}"       # which motif counts to run, e.g. "1 2" (default in runner)
+add_env PDB_BUNDLE_TAR "${PDB_BUNDLE_TAR:-}"   # the <id>.pdb bundle for the motif source coords (GEN_ONLY skips the CDDB pull)
 add_env PREP_URI "${PREP_URI:-}"
 add_env RESULTS_URI "${RESULTS_URI:-}"
 # tensor-extract job knobs (run_extract_prompt_tensors.sh):
