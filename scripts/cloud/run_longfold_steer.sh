@@ -267,6 +267,13 @@ run_motif_cell () {
 if [ -n "$MOTIF_MANIFEST" ]; then
   MMAN="$SPA_REPO/$MOTIF_MANIFEST"
   [ -f "$MMAN" ] || { log "FATAL: motif manifest $MMAN not found"; exit 1; }
+  # ⛔ K/N/SEEDS come from the MOTIF manifest, NOT the soft-only MANIFEST_REL default. The programme is
+  # K=1 × 8 seeds (plan/100); reading them from manifest_longfold_steer.json gave K=8 × 2 seeds, which is
+  # a different reproducibility identity and not poolable with the K=1 short half. Override here.
+  K=$(python -c "import json;print(json.load(open('$MMAN')).get('num_designs',1))")
+  NSEQ=$(python -c "import json;print(json.load(open('$MMAN')).get('num_seqs',8))")
+  SEEDS="${SEEDS:-$(python -c "import json;print(json.load(open('$MMAN')).get('seeds',[0,1,2,3,4,5,6,7]))")}"
+  log "motif mode K/N/SEEDS from $MOTIF_MANIFEST: K=$K N=$NSEQ seeds=$SEEDS (plan/100 K=1 identity)"
   # (fold,count) cell list: id<TAB>len<TAB>count<TAB>contig, honouring SUBSET_IDS + MOTIF_COUNTS.
   MOTIF_COUNTS="$MOTIF_COUNTS" python -c "import json,os
 sub=set(x for x in os.environ.get('SUBSET_IDS','').split(',') if x)
