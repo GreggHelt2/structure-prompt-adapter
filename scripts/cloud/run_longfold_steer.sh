@@ -44,6 +44,17 @@ SCRATCH="${SCRATCH:-/workspace}"
 ESM3_CACHE_DIR="${ESM3_CACHE_DIR:-$SCRATCH/esm3_cache}"
 DATA_DIR="${DATA_DIR:-$SCRATCH/data}"       # CDDB download + untar (PDB_DIR detected under it)
 GEN_ONLY="${GEN_ONLY:-}"   # set=1 -> GENERATE + upload structures only: NO CDDB pull, NO inline adherence TM (prompt_struct omitted, flywheel skips adherence; scored LATER on the A5000). plan/167 §11 design B.
+# --- HARD⊕SOFT per-class mode (dev plan/168, default OFF = soft-only behaviour byte-unchanged) ---
+# Set MOTIF_MANIFEST to a manifest carrying count1_contig/count2_contig per fold -> each design pins a
+# hard self-motif (count=1 one contiguous unit, count=2 two segments) in BOTH arms (baseline λ0 +
+# spa λ1). Always GEN_ONLY design B (generate on the H100, score adherence + design-side motif_rmsd on the
+# A5000). The motif needs each fold's source PDB, which GEN_ONLY otherwise skips, so a small PDB bundle is
+# staged (<id>.pdb). plan/168.
+MOTIF_MANIFEST="${MOTIF_MANIFEST:-}"
+MOTIF_COUNTS="${MOTIF_COUNTS:-1 2}"
+PDB_BUNDLE_TAR="${PDB_BUNDLE_TAR:-$BUCKET/prompt_caches/perclass_chosen_v1_pdb.tar}"
+MOTIF_PDB_DIR="${MOTIF_PDB_DIR:-$SCRATCH/perclass_pdb}"
+[ -n "$MOTIF_MANIFEST" ] && GEN_ONLY=1   # motif mode is always design B; PDBs come from the bundle, not the CDDB pull
 OUT="$SCRATCH/longfold_out"
 
 log(){ echo "[$(date -u +%H:%M:%S)] $*"; }
@@ -107,6 +118,17 @@ while IFS= read -r pt; do
 done < <(find "$ESM3_CACHE_DIR" -name '*.pt')
 [ "$nlink" -gt 0 ] && log "bundle-cache bridge: linked $nlink .pt -> top-level AF-<id>-F1-model_v4_esmfold_v1.pt (STEM lookup)"
 log "ESM3 cache: $(find "$ESM3_CACHE_DIR" -name '*.pt' 2>/dev/null | wc -l) .pt present"
+
+# --- HARD⊕SOFT (plan/168): stage the per-fold source PDBs for the hard motif. GEN_ONLY skips the CDDB
+#     pull, so the motif (which needs each fold's coordinates) is fed from the small <id>.pdb bundle. ---
+if [ -n "$MOTIF_MANIFEST" ]; then
+  if [ ! -d "$MOTIF_PDB_DIR" ] || [ -z "$(ls -A "$MOTIF_PDB_DIR" 2>/dev/null)" ]; then
+    mkdir -p "$MOTIF_PDB_DIR"
+    log "load motif PDB bundle: $PDB_BUNDLE_TAR -> $MOTIF_PDB_DIR"
+    gcloud storage cp "$PDB_BUNDLE_TAR" "$MOTIF_PDB_DIR/pdb.tar" && tar -xf "$MOTIF_PDB_DIR/pdb.tar" -C "$MOTIF_PDB_DIR"
+  fi
+  log "motif PDBs: $(ls "$MOTIF_PDB_DIR"/*.pdb 2>/dev/null | wc -l) present"
+fi
 
 # --- Config from the manifest (in the cloned repo) ---
 MAN="$SPA_REPO/$MANIFEST_REL"
@@ -208,6 +230,70 @@ run_cell () {
          touch "$po/.CELL_DONE"; log "$id/l$lam OK -> $RESULTS_URI/$STAGE/$id$rtag.json + structures"; } \
     || { log "$id/l$lam FAILED (continuing)"; return 1; }
 }
+
+# --- HARD⊕SOFT (plan/168): one (fold,count) cell = BOTH arms (baseline λ0 motif-only + spa λ1 motif⊕soft).
+#     The motif (one contiguous unit for count=1, two segments for count=2) is pinned in both arms; the soft
+#     prompt masks the motif rows (non-overlap, self_prompt=true). GEN_ONLY design B: no inline adherence,
+#     no refold; adherence + design-side motif_rmsd are scored on the A5000. run_motif_cell <id> <len> <count> <contig> <po> ---
+run_motif_cell () {
+  local id=$1 len=$2 cnt=$3 contig=$4 po=$5 stem; stem="$(STEM "$id")"
+  local pt="$ESM3_CACHE_DIR/$stem.pt" pdb="$MOTIF_PDB_DIR/$id.pdb"
+  [ -f "$pt" ]  || { log "$id/c$cnt FAILED: cache tensor missing ($pt)"; return 1; }
+  [ -f "$pdb" ] || { log "$id/c$cnt FAILED: motif source PDB missing ($pdb)"; return 1; }
+  log "motif cell $id/c$cnt (L=$len, hard⊕soft, baseline+spa λ1, contig=$contig)"
+  # NB: eval.length is NOT set; the motif contig sets the design length (== prompt N, M=N mask). plan/168.
+  local ARGS=( variant=C_n_by_1536 hardware=cloud_h100
+         "eval.conditions=[baseline,spa]" "eval.lambda_scale=[1]"
+         "eval.num_designs=$K" "eval.seeds=$SEEDS"
+         "${SAMPLER_ARGS[@]}" eval.deterministic=true
+         "eval.ckpt=/workspace/weights/spa.pt"
+         "eval.prompt_cache=$pt" "eval.prompt_id=$id"
+         "+eval.motif.source_pdb=$pdb" "+eval.motif.contig='$contig'" "+eval.motif.self_prompt=true"
+         "eval.flywheel.inverse_fold=false"
+         "paths.rfd3_ckpt=/workspace/weights/rfd3_latest.ckpt"
+         "eval.out_dir=$po" )
+  mkdir -p "$po"
+  if [ -n "${DRY_RUN:-}" ]; then
+    python "$SPA_REPO/scripts/eval/run_flywheel.py" --cfg job "${ARGS[@]}" >/dev/null 2>"$po.dry.err" \
+      && { log "$id/c$cnt DRY_RUN parse OK"; touch "$po/.CELL_DONE"; } || { log "$id/c$cnt DRY_RUN parse FAILED"; tail -6 "$po.dry.err" >&2; return 1; }
+    spa_push_results "$po" "$RESULTS_URI/hardsoft/cells" "$PUSH_MODE"
+    return 0
+  fi
+  python "$SPA_REPO/scripts/eval/run_flywheel.py" "${ARGS[@]}" </dev/null \
+    && { spa_push_results "$po" "$RESULTS_URI/hardsoft/cells" "$PUSH_MODE"; touch "$po/.CELL_DONE"; log "$id/c$cnt OK -> structures"; } \
+    || { log "$id/c$cnt FAILED (continuing)"; return 1; }
+}
+
+if [ -n "$MOTIF_MANIFEST" ]; then
+  MMAN="$SPA_REPO/$MOTIF_MANIFEST"
+  [ -f "$MMAN" ] || { log "FATAL: motif manifest $MMAN not found"; exit 1; }
+  # (fold,count) cell list: id<TAB>len<TAB>count<TAB>contig, honouring SUBSET_IDS + MOTIF_COUNTS.
+  MOTIF_COUNTS="$MOTIF_COUNTS" python -c "import json,os
+sub=set(x for x in os.environ.get('SUBSET_IDS','').split(',') if x)
+counts=os.environ['MOTIF_COUNTS'].split()
+for p in json.load(open('$MMAN'))['prompts']:
+    if sub and p['id'] not in sub: continue
+    for c in counts:
+        key='count%s_contig'%c
+        if key in p: print(p['id']+chr(9)+str(p['length'])+chr(9)+c+chr(9)+p[key])" > "$OUT/motif_cells.tsv"
+  nm=$(wc -l < "$OUT/motif_cells.tsv")
+  log "HARD⊕SOFT mode (plan/168): $nm (fold,count) cells, counts=$MOTIF_COUNTS, FOLD_LANES=$FOLD_LANES, subset=${SUBSET_IDS:-ALL}"
+  ncell=0
+  while IFS=$'\t' read -r id len cnt contig; do
+    [ -z "$id" ] && continue
+    ncell=$((ncell+1)); po="$OUT/${id}_c${cnt}"
+    if [ "$FOLD_LANES" -gt 1 ]; then
+      run_motif_cell "$id" "$len" "$cnt" "$contig" "$po" &
+      while [ "$(jobs -rp | wc -l)" -ge "$FOLD_LANES" ]; do wait -n; done
+    else
+      run_motif_cell "$id" "$len" "$cnt" "$contig" "$po"
+    fi
+  done < "$OUT/motif_cells.tsv"
+  wait
+  ok=$(find "$OUT" -name .CELL_DONE 2>/dev/null | wc -l)
+  log "===== HARDSOFT-PERCLASS (plan/168) DONE: $ok/$ncell cells -> $RESULTS_URI/hardsoft ====="
+  exit 0
+fi
 
 # --- dispatch: (fold x lambda) cells, FOLD_LANES at a time (default FOLD_LANES=1 = serial, legacy) ---
 ncell=0
