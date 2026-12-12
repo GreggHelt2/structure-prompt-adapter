@@ -1,0 +1,19 @@
+# plan/170 §9 seed-basis fix: the 10 SHORT set-C folds whose λ{0,1} were backfilled at seeds 16-31
+# (mismatched vs the λ{0.5,1.5,2,2.5} sweep at seeds 0-7). Regenerate λ{0,1} at seeds 0-7, 200/γ₀0.6,
+# det gen, soft-only whole-chain self-prompt, Run A, K=1, gen-only adherence. Same config as
+# manifest_lambdasweep_short.yaml so the cells pool. Driven by run_lambdasweep_short.sh with
+# SPA_LAMBDAS="0 1" SPA_EXPECT_FOLDS=10.
+split_id: v1_seed0_8-1-1_lenstrat
+pdb_pattern: "AF-{id}-F1-model_v4_esmfold_v1.pdb"
+
+prompts:
+  - {id: A0A1X7NTP0, len: 52, fold: pure-a}
+  - {id: A0A6A0D1E8, len: 87, fold: pure-b}
+  - {id: A0A3P5VTL4, len: 88, fold: pure-b}
+  - {id: A0A090ME36, len: 90, fold: pure-b}
+  - {id: A0A7S1B8G4, len: 105, fold: pure-b}
+  - {id: A0A6P1U7L6, len: 121, fold: pure-b}
+  - {id: A0A7S3EB45, len: 125, fold: pure-b}
+  - {id: A0A522W419, len: 150, fold: a-b}
+  - {id: A0A2X2KHU0, len: 151, fold: pure-a}
+  - {id: A0A6J8EPQ1, len: 181, fold: a-b}
