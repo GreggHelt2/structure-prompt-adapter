@@ -205,15 +205,24 @@ run_cell () {
   # (flywheel.py:223-226 prints "skipping adherence" and generates cleanly) and we score locally. §11 design B.
   [ -z "$GEN_ONLY" ] && ARGS+=( "+eval.flywheel.prompt_struct=$pdb" )
   if [ "$STAGE" = "designability" ]; then
-    # bs=8: batch_patch_shim + of3_nokernel_bs8.yml (data_module_args.batch_size=8) + deterministic=false
-    # (OF3Refolder RAISES if deterministic=true with a shim; src/spa/eval/openfold3.py:133-140).
     ARGS+=( "eval.proteinmpnn.num_seqs=$NSEQ" "paths.proteinmpnn_repo=$MPNN_REPO"
             "+eval.flywheel.refolder._target_=spa.eval.openfold3.OF3Refolder"
-            "+eval.flywheel.refolder.deterministic=false"
             "+eval.flywheel.refolder.ckpt_path=/workspace/weights/of3-p2-155k.pt"
-            "+eval.flywheel.refolder.runner_yaml=$SPA_REPO/configs/of3/of3_nokernel_bs8.yml"
-            "+eval.flywheel.refolder.batch_patch_shim=$OF3_BATCH_SHIM"
             "+eval.flywheel.refolder.out_dir=$po" )
+    if [ "${REFOLD_DETERMINISTIC:-0}" = "1" ]; then
+      # contract v3 (plan/170 §8b): bs=1, deterministic refolder, NO batch shim. OF3Refolder RAISES if
+      # deterministic=true with a shim (src/spa/eval/openfold3.py:133-140). P=3 is via FOLD_LANES, free
+      # under v3 (the reproducibility identity is per-call, not per-batch). Pools with the v3 corpus
+      # (results/63/101/117). Verify the 'contract v3' banner in of3_subprocess.log after the run.
+      ARGS+=( "+eval.flywheel.refolder.deterministic=true"
+              "+eval.flywheel.refolder.runner_yaml=$SPA_REPO/configs/of3/of3_nokernel.yml" )
+    else
+      # bs=8 NON-deterministic (legacy default, unchanged): batch_patch_shim + of3_nokernel_bs8.yml
+      # (data_module_args.batch_size=8) + deterministic=false.
+      ARGS+=( "+eval.flywheel.refolder.deterministic=false"
+              "+eval.flywheel.refolder.runner_yaml=$SPA_REPO/configs/of3/of3_nokernel_bs8.yml"
+              "+eval.flywheel.refolder.batch_patch_shim=$OF3_BATCH_SHIM" )
+    fi
   else
     ARGS+=( "eval.flywheel.inverse_fold=false" )
   fi
@@ -322,3 +331,18 @@ done < "$OUT/prompts.tsv"
 wait
 ok=$(find "$OUT" -name .CELL_DONE 2>/dev/null | wc -l)
 log "===== LONGFOLD-STEER $STAGE DONE: $ok/$ncell cells -> $RESULTS_URI/$STAGE ====="
+
+# --- contract-v3 assertion (plan/170 §8b): when the deterministic refolder was REQUESTED, verify the
+# banner actually FIRED (the effect, not the request; root CLAUDE.md "provenance proves requested, not
+# effect"). Fail the job LOUD if any refold is stock/v2 or degraded. Banner strings match the local
+# short driver (run_perclass_short_l01_designability.sh); same OF3Refolder code path. ---
+if [ "$STAGE" = "designability" ] && [ "${REFOLD_DETERMINISTIC:-0}" = "1" ]; then
+  LOGS=$(find "$OUT" -name of3_subprocess.log 2>/dev/null | wc -l)
+  V3=$(grep -rl 'contract v3' "$OUT" --include=of3_subprocess.log 2>/dev/null | wc -l)
+  DEGRADE=$(grep -rl 'no datapoint identity' "$OUT" --include=of3_subprocess.log 2>/dev/null | wc -l)
+  log "contract-v3 check: of3_subprocess.log=$LOGS carry 'contract v3'=$V3 degradation=$DEGRADE"
+  [ "$LOGS" -gt 0 ]     || { log "⛔ no OF3 subprocess logs: cannot confirm contract v3"; exit 1; }
+  [ "$V3" -eq "$LOGS" ] || { log "⛔ contract-v3 banner MISSING in $((LOGS-V3)) of $LOGS refold logs: STOCK/v2 risk"; exit 1; }
+  [ "$DEGRADE" -eq 0 ]  || { log "⛔ $DEGRADE refold logs show contract-v3 DEGRADATION ('no datapoint identity')"; exit 1; }
+  log "✅ contract v3 confirmed in all $LOGS refold logs; no degradation."
+fi
