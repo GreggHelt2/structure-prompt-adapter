@@ -71,6 +71,8 @@ add_env LAMBDAS "${LAMBDAS:-}"         # comma list -> eval.lambda_scale sweep, 
 add_env CONDITIONS "${CONDITIONS:-}"   # empty: a LAMBDAS sweep runs SPA-only [spa] (reuse the {0,1} baseline), else [baseline,spa]
 add_env SCALAR_LAMBDA "${SCALAR_LAMBDA:-}"   # set=1 -> per-(fold,lambda) SCALAR eval.lambda_scale + per-lambda out dir (plan/167)
 add_env FOLD_LANES "${FOLD_LANES:-}"         # >1 -> fold-lane this many (fold,lambda) cells concurrently on the one H100 (plan/167)
+add_env REFOLD_DETERMINISTIC "${REFOLD_DETERMINISTIC:-}"   # set=1 -> OF3 contract v3 (deterministic bs=1, NO batch shim); default bs=8 non-deterministic (plan/170 §8b)
+add_env K_OVERRIDE "${K_OVERRIDE:-}"         # override the manifest num_designs (K); K=1 convention (plan/100)
 add_env GEN_ONLY "${GEN_ONLY:-}"             # set=1 -> generate+upload structures ONLY: no CDDB pull, no inline adherence (scored locally); plan/167 §11 design B
 add_env CACHE_TAR "${CACHE_TAR:-}"           # override the 234 GiB esm3_cache.tar with a subset bundle, e.g. .../prompt_caches/perclass_chosen_v1.tar (plan/167 §11)
 # HARD⊕SOFT per-class knobs (plan/168; empty = soft-only behaviour, unchanged):
