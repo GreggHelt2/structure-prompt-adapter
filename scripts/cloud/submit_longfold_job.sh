@@ -79,6 +79,7 @@ add_env CACHE_TAR "${CACHE_TAR:-}"           # override the 234 GiB esm3_cache.t
 add_env MOTIF_MANIFEST "${MOTIF_MANIFEST:-}"   # repo-relative manifest with count1/count2 contigs -> pin a hard self-motif in both arms (plan/168)
 add_env MOTIF_COUNTS "${MOTIF_COUNTS:-}"       # which motif counts to run, e.g. "1 2" (default in runner)
 add_env PDB_BUNDLE_TAR "${PDB_BUNDLE_TAR:-}"   # the <id>.pdb bundle for the motif source coords (GEN_ONLY skips the CDDB pull)
+add_env NSEQ "${NSEQ:-}"                       # override ProteinMPNN num_seqs (N); motif designability runs N=4 (plan/172); empty = manifest default
 add_env PREP_URI "${PREP_URI:-}"
 add_env RESULTS_URI "${RESULTS_URI:-}"
 # tensor-extract job knobs (run_extract_prompt_tensors.sh):

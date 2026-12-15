@@ -54,6 +54,16 @@ MOTIF_MANIFEST="${MOTIF_MANIFEST:-}"
 MOTIF_COUNTS="${MOTIF_COUNTS:-1 2}"
 PDB_BUNDLE_TAR="${PDB_BUNDLE_TAR:-$BUCKET/prompt_caches/perclass_chosen_v1_pdb.tar}"
 MOTIF_PDB_DIR="${MOTIF_PDB_DIR:-$SCRATCH/perclass_pdb}"
+# Optional N (ProteinMPNN num_seqs) override for the motif DESIGNABILITY path (plan/172 runs N=4 at ~half
+# the H100 cost). Captured HERE, before the soft-only block (~:149) assigns NSEQ from MANIFEST_REL, so the
+# motif path can honour an env NSEQ without inheriting the soft-only manifest's value. Empty -> fall back to
+# the motif manifest's num_seqs (~:287).
+MOTIF_NSEQ="${NSEQ:-}"
+# ⛔ Motif mode skips the CDDB pull (GEN_ONLY=1 below): the motif coords come from the <id>.pdb bundle
+# (:124-131), and the DESIGNABILITY path needs no CDDB reference either (designability = self-consistency
+# scRMSD from the refolds, scored with prompt=None; flywheel.py:277,288). So this stays set for designability
+# too; only the refold STAGE is added in run_motif_cell. (plan/172 §3: do NOT relax this to unset GEN_ONLY,
+# which would trigger the ~455k-PDB CDDB pull for nothing.)
 [ -n "$MOTIF_MANIFEST" ] && GEN_ONLY=1   # motif mode is always design B; PDBs come from the bundle, not the CDDB pull
 OUT="$SCRATCH/longfold_out"
 
@@ -258,9 +268,32 @@ run_motif_cell () {
          "eval.ckpt=/workspace/weights/spa.pt"
          "eval.prompt_cache=$pt" "eval.prompt_id=$id"
          "+eval.motif.source_pdb=$pdb" "+eval.motif.contig='$contig'" "+eval.motif.self_prompt=true"
-         "eval.flywheel.inverse_fold=false"
          "paths.rfd3_ckpt=/workspace/weights/rfd3_latest.ckpt"
          "eval.out_dir=$po" )
+  # STAGE=designability: add ProteinMPNN -> OpenFold3 (self-consistency scRMSD), mirroring the soft-only
+  # run_cell (:207-225). No prompt_struct (whole-chain adherence is the separate results/118 balanced-120
+  # measurement); designability needs none (flywheel.py:277,288). Adherence keeps inverse_fold=false,
+  # byte-unchanged. (plan/172 §3: this is the one new piece, porting the designability stage into the motif cell.)
+  if [ "$STAGE" = "designability" ]; then
+    ARGS+=( "eval.proteinmpnn.num_seqs=$NSEQ" "paths.proteinmpnn_repo=$MPNN_REPO"
+            "+eval.flywheel.refolder._target_=spa.eval.openfold3.OF3Refolder"
+            "+eval.flywheel.refolder.ckpt_path=/workspace/weights/of3-p2-155k.pt"
+            "+eval.flywheel.refolder.out_dir=$po" )
+    if [ "${REFOLD_DETERMINISTIC:-0}" = "1" ]; then
+      # contract v3 (plan/170 §8b): bs=1, deterministic refolder, NO batch shim; P=3 via FOLD_LANES (free
+      # under v3). OF3Refolder RAISES if deterministic=true with a shim (openfold3.py:134-140). Verify the
+      # 'contract v3' banner after the run (asserted below, before the motif block's exit).
+      ARGS+=( "+eval.flywheel.refolder.deterministic=true"
+              "+eval.flywheel.refolder.runner_yaml=$SPA_REPO/configs/of3/of3_nokernel.yml" )
+    else
+      # bs=8 NON-deterministic (legacy default): batch_patch_shim + of3_nokernel_bs8.yml.
+      ARGS+=( "+eval.flywheel.refolder.deterministic=false"
+              "+eval.flywheel.refolder.runner_yaml=$SPA_REPO/configs/of3/of3_nokernel_bs8.yml"
+              "+eval.flywheel.refolder.batch_patch_shim=$OF3_BATCH_SHIM" )
+    fi
+  else
+    ARGS+=( "eval.flywheel.inverse_fold=false" )
+  fi
   mkdir -p "$po"
   if [ -n "${DRY_RUN:-}" ]; then
     python "$SPA_REPO/scripts/eval/run_flywheel.py" --cfg job "${ARGS[@]}" >/dev/null 2>"$po.dry.err" \
@@ -268,9 +301,16 @@ run_motif_cell () {
     spa_push_results "$po" "$RESULTS_URI/hardsoft/cells" "$PUSH_MODE"
     return 0
   fi
-  python "$SPA_REPO/scripts/eval/run_flywheel.py" "${ARGS[@]}" </dev/null \
-    && { spa_push_results "$po" "$RESULTS_URI/hardsoft/cells" "$PUSH_MODE"; touch "$po/.CELL_DONE"; log "$id/c$cnt OK -> structures"; } \
-    || { log "$id/c$cnt FAILED (continuing)"; return 1; }
+  if python "$SPA_REPO/scripts/eval/run_flywheel.py" "${ARGS[@]}" </dev/null; then
+    # designability: upload the per-cell metrics JSON to the soft-only run_cell layout
+    # ($RESULTS_URI/$STAGE/<id>_c<cnt>.json) so VERIFY/aggregation find it; the refold .cif tree rides the
+    # desig push below (spa_push_results cp -r). Adherence (no JSON path here) is unchanged.
+    [ "$STAGE" = "designability" ] && gcloud storage cp "$po/flywheel_results.json" "$RESULTS_URI/$STAGE/${id}_c${cnt}.json" 2>/dev/null
+    spa_push_results "$po" "$RESULTS_URI/hardsoft/cells" "$PUSH_MODE"; touch "$po/.CELL_DONE"
+    log "$id/c$cnt OK -> structures"
+  else
+    log "$id/c$cnt FAILED (continuing)"; return 1
+  fi
 }
 
 if [ -n "$MOTIF_MANIFEST" ]; then
@@ -283,7 +323,9 @@ if [ -n "$MOTIF_MANIFEST" ]; then
   # (K=8, seeds=[0,1]), so a `${SEEDS:-...}` would keep that stale value. The motif manifest is
   # authoritative for this experiment (K=1 × 8 seeds, plan/100). Override to pass MOTIF_SEEDS for a subset.
   K=$(python -c "import json;print(json.load(open('$MMAN')).get('num_designs',1))")
-  NSEQ=$(python -c "import json;print(json.load(open('$MMAN')).get('num_seqs',8))")
+  # NSEQ: env override wins (plan/172 designability runs N=4, ~half the H100 cost), else the motif manifest's
+  # num_seqs. MOTIF_NSEQ was captured at the top before the soft-only block overwrote NSEQ.
+  NSEQ="${MOTIF_NSEQ:-$(python -c "import json;print(json.load(open('$MMAN')).get('num_seqs',8))")}"
   SEEDS="${MOTIF_SEEDS:-$(python -c "import json;print(json.load(open('$MMAN')).get('seeds',[0,1,2,3,4,5,6,7]))")}"
   log "motif mode K/N/SEEDS from $MOTIF_MANIFEST: K=$K N=$NSEQ seeds=$SEEDS (plan/100 K=1 identity)"
   # (fold,count) cell list: id<TAB>len<TAB>count<TAB>contig, honouring SUBSET_IDS + MOTIF_COUNTS.
@@ -311,6 +353,19 @@ for p in json.load(open('$MMAN'))['prompts']:
   wait
   ok=$(find "$OUT" -name .CELL_DONE 2>/dev/null | wc -l)
   log "===== HARDSOFT-PERCLASS (plan/168) DONE: $ok/$ncell cells -> $RESULTS_URI/hardsoft ====="
+  # contract-v3 assertion (plan/170 §8b/§8f): the soft-only dispatch below has the identical check, but the
+  # motif path exits here first, so assert it here too. When a deterministic refold was REQUESTED, verify the
+  # banner actually FIRED (the effect, not the request). Fail LOUD on any stock/v2 or degraded refold.
+  if [ "$STAGE" = "designability" ] && [ "${REFOLD_DETERMINISTIC:-0}" = "1" ]; then
+    LOGS=$(find "$OUT" -name of3_subprocess.log 2>/dev/null | wc -l)
+    V3=$(grep -rl 'contract v3' "$OUT" --include=of3_subprocess.log 2>/dev/null | wc -l)
+    DEGRADE=$(grep -rl 'no datapoint identity' "$OUT" --include=of3_subprocess.log 2>/dev/null | wc -l)
+    log "contract-v3 check: of3_subprocess.log=$LOGS carry 'contract v3'=$V3 degradation=$DEGRADE"
+    [ "$LOGS" -gt 0 ]     || { log "⛔ no OF3 subprocess logs: cannot confirm contract v3"; exit 1; }
+    [ "$V3" -eq "$LOGS" ] || { log "⛔ contract-v3 banner MISSING in $((LOGS-V3)) of $LOGS refold logs: STOCK/v2 risk"; exit 1; }
+    [ "$DEGRADE" -eq 0 ]  || { log "⛔ $DEGRADE refold logs show contract-v3 DEGRADATION ('no datapoint identity')"; exit 1; }
+    log "✅ contract v3 confirmed in all $LOGS refold logs; no degradation."
+  fi
   exit 0
 fi
 
