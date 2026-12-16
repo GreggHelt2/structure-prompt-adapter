@@ -207,7 +207,7 @@ def _precompute(ids, pdb_dir, strip, device, out_dir):
 
 
 def _run_example(ex, prompt_cache_pt, ckpt, lambdas, K, seed, sampler, feather, out_dir, device, nca_G,
-                 deterministic=False):
+                 deterministic=False, seeds=None, no_global=False):
     import torch
 
     from spa.eval.generate import _run_once, _seed_all, build_eval_engine, load_adapter, write_pdb
@@ -249,7 +249,8 @@ def _run_example(ex, prompt_cache_pt, ckpt, lambdas, K, seed, sampler, feather, 
         conds.append((f"localized_l{lam:g}", "spa", step_prof, lam))
         if feather:
             conds.append((f"feather_l{lam:g}", "spa", feath_prof, lam))
-        conds.append((f"global_l{lam:g}", "spa", None, lam))
+        if not no_global:
+            conds.append((f"global_l{lam:g}", "spa", None, lam))
 
     edir = out_dir / ex["name"]; edir.mkdir(parents=True, exist_ok=True)
 
@@ -268,8 +269,11 @@ def _run_example(ex, prompt_cache_pt, ckpt, lambdas, K, seed, sampler, feather, 
     except Exception as _exc:
         print(f"[loc] provenance capture skipped: {type(_exc).__name__}: {_exc}")
 
-    per_design = []          # rows: condition, idx, tm_S, tm_F
+    per_design = []          # rows: condition, idx, seed, tm_S, tm_F
     free_F_ca = {}           # idx -> Cα of free design's F region (for displacement pairing)
+    draw_seeds = list(seeds) if seeds else None   # seeds -> K=1 per seed (ONE engine); else old K-batch at `seed`
+    if draw_seeds is not None and K != 1:
+        raise ValueError(f"--seeds implies the K=1 convention (one design per seed); got num_designs={K}")
     for (cname, mode, prof, lam) in conds:
         if mode == "off":
             adapter.clear_prompt()
@@ -277,10 +281,19 @@ def _run_example(ex, prompt_cache_pt, ckpt, lambdas, K, seed, sampler, feather, 
             adapter.set_prompt(prompt)
             adapter.set_scale(float(lam))
             adapter.set_profile(None if prof is None else prof.to(dev))
-        _seed_all(seed)
-        with torch.no_grad():
-            outs = _run_once(engine)
-        for idx, o in enumerate(outs):
+        draws = []   # (seed_value, output): one K=1 draw per seed, or one K-batch at `seed`
+        if draw_seeds is not None:
+            for sd in draw_seeds:
+                _seed_all(sd)
+                with torch.no_grad():
+                    for o in _run_once(engine):
+                        draws.append((sd, o))
+        else:
+            _seed_all(seed)
+            with torch.no_grad():
+                for o in _run_once(engine):
+                    draws.append((seed, o))
+        for idx, (sd, o) in enumerate(draws):
             aa = o.atom_array
             write_pdb(aa, edir / f"{cname}_{idx}.pdb")
             dca = _ca_array(aa)
@@ -291,10 +304,11 @@ def _run_example(ex, prompt_cache_pt, ckpt, lambdas, K, seed, sampler, feather, 
                 free_F_ca[idx] = dca[b:L]
             elif idx in free_F_ca:
                 disp = 1.0 - _pair_tm(dca[b:L], free_F_ca[idx])
-            per_design.append({"condition": cname, "idx": idx, "tm_S": tmS, "tm_F": tmF, "F_disp": disp})
+            per_design.append({"condition": cname, "idx": idx, "seed": sd, "tm_S": tmS, "tm_F": tmF, "F_disp": disp})
+        n_draws = max(1, len(draws))
         print(f"[loc]   {ex['name']:<22} {cname:<14} "
-              f"S->G {sum(r['tm_S'] for r in per_design if r['condition']==cname)/K:.3f}  "
-              f"F->G {sum(r['tm_F'] for r in per_design if r['condition']==cname)/K:.3f}", flush=True)
+              f"S->G {sum(r['tm_S'] for r in per_design if r['condition']==cname)/n_draws:.3f}  "
+              f"F->G {sum(r['tm_F'] for r in per_design if r['condition']==cname)/n_draws:.3f}", flush=True)
 
     del engine, adapter, net
     if torch.cuda.is_available():
@@ -474,6 +488,13 @@ def main():
     ap.add_argument("--max-len", type=int, default=320,
                     help="drop examples whose design length L exceeds this (VRAM sanity cap; raise for an "
                          "H100). Default 320 preserves the prior hardcoded behaviour.")
+    ap.add_argument("--seeds", default="",
+                    help="comma seeds for K=1 draws (loops one design per seed within ONE engine, the "
+                         "K=1 convention, plan/100). Empty = old behaviour (one --seed, K=--num-designs batch).")
+    ap.add_argument("--no-global", action="store_true",
+                    help="skip the uniform-lambda 'global' condition (the loc-index ceiling). On a 2|G| "
+                         "balanced design a |G|-length prompt steering the whole 2|G| chain is length-mismatched, "
+                         "so drop it when only free+localized (S-steer, F-drag) are wanted.")
     ap.add_argument("--pdb-dir", default=DEFAULT_PDB_DIR)
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--out-dir", default=str(_OUTPUTS_ROOT / "_incoming" / "localization"))
@@ -484,6 +505,7 @@ def main():
     frames = [s.strip() for s in args.frames.split(",") if s.strip()]
     ratios = [float(x) for x in args.ratios.split(",") if x.strip()]
     lambdas = [float(x) for x in args.lambdas.split(",") if x.strip()]
+    seeds = [int(x) for x in args.seeds.split(",") if x.strip()]
     out_dir = Path(args.out_dir).expanduser().resolve(); out_dir.mkdir(parents=True, exist_ok=True)
     # Record the as-run config before spending GPU time. This driver bypasses
     # spa.eval.generate.generate(), which writes provenance for the drivers that use it,
@@ -518,7 +540,7 @@ def main():
         for ex in exs:
             rows = _run_example(ex, caches[ex["G"]], args.ckpt, lambdas, args.num_designs,
                                 args.seed, _sampler, args.feather, out_dir, args.device, nca_G[ex["G"]],
-                                deterministic=args.deterministic)
+                                deterministic=args.deterministic, seeds=seeds, no_global=args.no_global)
             summ.append(_summarize(ex, rows, lambdas))
         _print_frame(frame, summ, lambdas)
         if frame == "ratio_sweep":
