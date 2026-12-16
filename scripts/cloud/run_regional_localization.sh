@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# In-container H100 driver for the REGIONAL (localization) SPA experiment (2), LONG arm (dev plan/174 §10).
+#
+# probe_localization balanced frame: design L=2S, N-terminal steered S=[0,S) -> prompt G (len S, same-size),
+# free F=[S,2S). TWO conditions (--no-global): free (lambda0) + localized (lambda1). K=1 x 8 seeds. Run A
+# spa-Nx1536-uncond, sampler rfd3 (200/gamma_0 0.6/step 1.5), contract-v3 deterministic gen, adherence-only.
+# Scores inline (S-steer, F-drag) in-container; results + designs uploaded to GCS, pulled + aggregated locally.
+#
+# REUSES the perclass_chosen_v1 ESM3 cache (NO re-encode; verified byte-identical to a fresh encode) and the
+# perclass_chosen_v1_pdb bundle (symlinked to the AF-<id>-... pattern probe_localization expects).
+#
+# Env (set by submit_regional_job.sh / submit_longfold_job.sh RUN_SCRIPT override):
+#   FOREIGN      comma-separated long fold ids (dev regional_long_10x3.json all_ids); REQUIRED
+#   GEN_LANES    per-fold seed-lane count (H100 VRAM is uncertain, so set from the 1-fold probe); default 1
+#   SEEDS        comma seeds; default 0,1,2,3,4,5,6,7
+#   MAX_LEN      drop/skip folds with L=2S above this; default 640
+#   REPO_REF     (used by the submit boot clone)
+#   BUCKET       gs bucket; default gs://genomancer-spa-cache
+set -euo pipefail
+log(){ printf '[regional-cloud %s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+
+BUCKET="${BUCKET:-gs://genomancer-spa-cache}"
+SCRATCH="${SCRATCH:-/workspace}"
+SPA_CKPT_REL="${SPA_CKPT_REL:-checkpoints/spa-Nx1536-uncond/spa_C_final.pt}"
+RFD3_CKPT_URI="${RFD3_CKPT_URI:-$BUCKET/weights/rfd3_latest.ckpt}"
+CACHE_TAR="${CACHE_TAR:-$BUCKET/prompt_caches/perclass_chosen_v1.tar}"
+PDB_BUNDLE_TAR="${PDB_BUNDLE_TAR:-$BUCKET/prompt_caches/perclass_chosen_v1_pdb.tar}"
+GEN_LANES="${GEN_LANES:-1}"
+SEEDS="${SEEDS:-0,1,2,3,4,5,6,7}"
+MAX_LEN="${MAX_LEN:-640}"
+NDRAW="$(echo "$SEEDS" | tr ',' '\n' | grep -c .)"
+RESTAG="${RESTAG:-$(date -u +%Y%m%d-%H%M%S)}"
+OUT_GCS="${OUT_GCS:-$BUCKET/eval/regional_long/${RESTAG}}"
+[ -n "${FOREIGN:-}" ] || { log "FATAL: FOREIGN (fold ids) is empty"; exit 2; }
+
+REPO="${REPO:-/opt/spa}"        # the git-cloned public repo (submit boot)
+cd "$REPO"
+python -c "import torch; assert torch.cuda.is_available(); print('GPU', torch.cuda.get_device_name(0))"
+
+# --- hydrate: ESM3 cache (no re-encode), PDB bundle (symlink to AF-<id>-...), spa ckpt ---
+PCACHE="$SCRATCH/pcache"; PDBRAW="$SCRATCH/pdb_raw"; PDBDIR="$SCRATCH/pdb"; WEIGHTS="$SCRATCH/weights"
+mkdir -p "$PCACHE" "$PDBRAW" "$PDBDIR" "$WEIGHTS" "$SCRATCH/out"
+log "hydrate ESM3 cache $CACHE_TAR"
+gcloud storage cp "$CACHE_TAR" "$SCRATCH/pcache.tar"; tar -xf "$SCRATCH/pcache.tar" -C "$PCACHE"
+# the tar may hold <id>.pt at top level or under a dir; flatten
+find "$PCACHE" -name '*.pt' -exec sh -c 'mv -n "$1" "'"$PCACHE"'/" 2>/dev/null || true' _ {} \; 2>/dev/null || true
+log "hydrate PDB bundle $PDB_BUNDLE_TAR + symlink to AF-<id>-F1-model_v4_esmfold_v1.pdb"
+gcloud storage cp "$PDB_BUNDLE_TAR" "$SCRATCH/pdb.tar"; tar -xf "$SCRATCH/pdb.tar" -C "$PDBRAW"
+for f in $(find "$PDBRAW" -name '*.pdb'); do id="$(basename "$f" .pdb)"; ln -sf "$f" "$PDBDIR/AF-${id}-F1-model_v4_esmfold_v1.pdb"; done
+log "hydrate spa ckpt + rfd3 ckpt"
+gcloud storage cp "$BUCKET/$SPA_CKPT_REL" "$WEIGHTS/spa.pt"
+gcloud storage cp "$RFD3_CKPT_URI" "$WEIGHTS/rfd3_latest.ckpt"
+# probe_localization._rfd3_ckpt() is HARDCODED to ~/projects/spa/models/rfdiffusion3/rfd3_latest.ckpt (no
+# env override), so symlink the hydrated ckpt there rather than edit the public script.
+RFD3_HARDCODED="$HOME/projects/spa/models/rfdiffusion3/rfd3_latest.ckpt"
+mkdir -p "$(dirname "$RFD3_HARDCODED")"; ln -sf "$WEIGHTS/rfd3_latest.ckpt" "$RFD3_HARDCODED"
+
+# --- seed subset for a lane (contiguous chunks of 0..NDRAW-1) ---
+seedsub(){ local ln=$1 nl=$2 n=$3 q r s c i o=""; q=$((n/nl)); r=$((n%nl));
+  if [ "$ln" -lt "$r" ]; then c=$((q+1)); s=$((ln*(q+1))); else c=$q; s=$((r*(q+1)+(ln-r)*q)); fi
+  local seedarr; IFS=',' read -ra seedarr <<< "$SEEDS"
+  for ((i=0;i<c;i++)); do o+="${seedarr[$((s+i))]},"; done; echo "${o%,}"; }
+
+t0=$(date +%s); nf=0
+IFS=',' read -ra IDS <<< "$FOREIGN"
+log "start: ${#IDS[@]} folds, draws=$NDRAW, GEN_LANES=$GEN_LANES, max_len=$MAX_LEN, out=$OUT_GCS"
+for id in "${IDS[@]}"; do
+  ROOT="$SCRATCH/out/$id"; mkdir -p "$ROOT"
+  pids=()
+  for ((ln=0; ln<GEN_LANES; ln++)); do
+    SUB="$(seedsub "$ln" "$GEN_LANES" "$NDRAW")"; [ -z "$SUB" ] && continue
+    python scripts/eval/probe_localization.py \
+      --foreign "$id" --frames balanced --lambdas 1 --num-designs 1 \
+      --seeds "$SUB" --no-global --ckpt "$WEIGHTS/spa.pt" --sampler-arm rfd3 --deterministic \
+      --max-len "$MAX_LEN" --prompt-cache-dir "$PCACHE" --pdb-dir "$PDBDIR" \
+      --out-dir "$ROOT/lane$ln" > "$ROOT/lane$ln.log" 2>&1 &
+    pids+=("$!")
+  done
+  fail=0; for p in "${pids[@]}"; do wait "$p" || fail=1; done
+  [ "$fail" = 0 ] || { log "FAIL $id (see lane logs)"; sed -n '1,40p' "$ROOT"/lane*.log || true; exit 1; }
+  log "done $id -> upload"
+  gcloud storage cp -r "$ROOT" "$OUT_GCS/$id" >/dev/null
+  nf=$((nf+1))
+done
+log "DONE: $nf folds in $(( ($(date +%s)-t0)/60 )) min; results at $OUT_GCS"

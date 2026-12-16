@@ -91,6 +91,12 @@ add_env EXTRA_IDS "${EXTRA_IDS:-}"
 add_env G4A_GEN_IDS "${G4A_GEN_IDS:-}"
 add_env G4A_B4_IDS "${G4A_B4_IDS:-}"
 add_env LAM "${LAM:-}"
+# regional localization knobs (run_regional_localization.sh, plan/174 §10; empty elsewhere):
+add_env FOREIGN "${FOREIGN:-}"       # comma long-fold ids (dev regional_long_10x3.json all_ids)
+add_env GEN_LANES "${GEN_LANES:-}"   # per-fold seed-lane count (H100 VRAM uncertain; set from the 1-fold probe)
+add_env MAX_LEN "${MAX_LEN:-}"       # drop folds with L=2S above this (default 640 in the runner)
+add_env RESTAG "${RESTAG:-}"
+add_env OUT_GCS "${OUT_GCS:-}"
 
 case "${STRATEGY}" in
   ONDEMAND|STANDARD|on-demand|"") : ;;
