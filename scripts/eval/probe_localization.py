@@ -206,7 +206,8 @@ def _precompute(ids, pdb_dir, strip, device, out_dir):
 # --------------------------------------------------------------------------------------------------
 
 
-def _run_example(ex, prompt_cache_pt, ckpt, lambdas, K, seed, sampler, feather, out_dir, device, nca_G):
+def _run_example(ex, prompt_cache_pt, ckpt, lambdas, K, seed, sampler, feather, out_dir, device, nca_G,
+                 deterministic=False):
     import torch
 
     from spa.eval.generate import _run_once, _seed_all, build_eval_engine, load_adapter, write_pdb
@@ -226,7 +227,8 @@ def _run_example(ex, prompt_cache_pt, ckpt, lambdas, K, seed, sampler, feather, 
         "variant": {"name": "C", "projector": "identity", "resampler_tokens": None,
                     "strip_bos_eos": True, "use_clss": False},
         "eval": {"num_designs": K, "length": L, "specification": None, **sampler,
-                 "seed": seed, "ckpt": ckpt, "out_dir": str(out_dir)},
+                 "seed": seed, "ckpt": ckpt, "out_dir": str(out_dir),
+                 "deterministic": bool(deterministic)},
     })
     engine = build_eval_engine(cfg)
     net = frozen_rfd3_net(engine)
@@ -466,6 +468,12 @@ def main():
                     help="DEPRECATED, use --sampler-arm; rejected if it disagrees with the arm.")
     from spa.eval.sampler_arms import add_arm_argument as _add_arm; _add_arm(ap)
     ap.add_argument("--feather", action="store_true")
+    ap.add_argument("--deterministic", action="store_true",
+                    help="opt-in bitwise determinism: sets eval.deterministic, which build_eval_engine "
+                         "applies (RFD3 index_reduce shim, dev plan/91). Default off = byte-identical to prior runs.")
+    ap.add_argument("--max-len", type=int, default=320,
+                    help="drop examples whose design length L exceeds this (VRAM sanity cap; raise for an "
+                         "H100). Default 320 preserves the prior hardcoded behaviour.")
     ap.add_argument("--pdb-dir", default=DEFAULT_PDB_DIR)
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--out-dir", default=str(_OUTPUTS_ROOT / "_incoming" / "localization"))
@@ -503,13 +511,14 @@ def main():
     results = {"config": vars(args), "sampler": _sampler, "frames": {}}
     for frame in frames:
         exs = _examples(frame, foreign, hosts, args.fixed_len, args.pdb_dir, nca, ratios)
-        exs = [e for e in exs if e["L"] <= 320]   # A5000 sanity cap (no OF3 here, so a bit past 256 is ok)
+        exs = [e for e in exs if e["L"] <= args.max_len]   # VRAM sanity cap (no OF3 here); --max-len, was hardcoded 320
         print(f"\n[loc] frame={frame}: {len(exs)} example(s): "
               + ", ".join(f"{e['name']}(L={e['L']},b={e['b']})" for e in exs))
         summ = []
         for ex in exs:
             rows = _run_example(ex, caches[ex["G"]], args.ckpt, lambdas, args.num_designs,
-                                args.seed, _sampler, args.feather, out_dir, args.device, nca_G[ex["G"]])
+                                args.seed, _sampler, args.feather, out_dir, args.device, nca_G[ex["G"]],
+                                deterministic=args.deterministic)
             summ.append(_summarize(ex, rows, lambdas))
         _print_frame(frame, summ, lambdas)
         if frame == "ratio_sweep":
