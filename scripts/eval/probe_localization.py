@@ -178,26 +178,39 @@ def _examples(frame, foreign, hosts, fixed_len, pdb_dir, nca, ratios=None):
 # --------------------------------------------------------------------------------------------------
 
 
-def _precompute(ids, pdb_dir, strip, device, out_dir):
+def _precompute(ids, pdb_dir, strip, device, out_dir, cache_dir=None):
     import torch
-
-    from spa.prompt.esm3_prompt import esm3_prompt, load_esm3
 
     cdir = out_dir / "prompts"; cdir.mkdir(parents=True, exist_ok=True)
     caches = {}
     dev = torch.device(device) if isinstance(device, str) else device
-    model = load_esm3(dev)
-    try:
-        for pid in ids:
-            p = esm3_prompt(_pdb(pdb_dir, pid), model, strip_bos_eos=strip, use_sequence=False)
-            p = p.detach().float().cpu()
-            torch.save(p, cdir / f"{pid}.pt")
-            caches[pid] = str(cdir / f"{pid}.pt")
-            print(f"[loc]   ESM3 {pid}: [{p.shape[0]},{p.shape[1]}]")
-    finally:
-        del model
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+    # ⭐ REUSE an existing whole-chain ESM3 cache where present (e.g. perclass_chosen_v1), so this
+    # does NOT re-encode and does NOT load ESM3 at all when every prompt is cached. That (a) keeps gen
+    # RFD3-only, so seed-laning is VRAM-safe (ESM3 is not resident per lane, the plan/122 §1 trap), and
+    # (b) uses the SAME tensors the balanced-120 runs used. Whole-prompt only: a sliced/sub-region prompt
+    # would have no cache entry and WOULD re-encode (correct: it is a different prompt).
+    need = []
+    for pid in ids:
+        src = (Path(cache_dir) / f"{pid}.pt") if cache_dir else None
+        if src is not None and src.exists():
+            caches[pid] = str(src)
+            print(f"[loc]   ESM3 {pid}: cached ({src})")
+        else:
+            need.append(pid)
+    if need:
+        from spa.prompt.esm3_prompt import esm3_prompt, load_esm3
+        model = load_esm3(dev)
+        try:
+            for pid in need:
+                p = esm3_prompt(_pdb(pdb_dir, pid), model, strip_bos_eos=strip, use_sequence=False)
+                p = p.detach().float().cpu()
+                torch.save(p, cdir / f"{pid}.pt")
+                caches[pid] = str(cdir / f"{pid}.pt")
+                print(f"[loc]   ESM3 {pid}: [{p.shape[0]},{p.shape[1]}] (encoded)")
+        finally:
+            del model
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
     return caches
 
 
@@ -496,6 +509,10 @@ def main():
                          "balanced design a |G|-length prompt steering the whole 2|G| chain is length-mismatched, "
                          "so drop it when only free+localized (S-steer, F-drag) are wanted.")
     ap.add_argument("--pdb-dir", default=DEFAULT_PDB_DIR)
+    ap.add_argument("--prompt-cache-dir", default=None,
+                    help="reuse existing whole-chain ESM3 <id>.pt from here instead of re-encoding "
+                         "(e.g. outputs/prompt_caches/perclass_chosen_v1). Skips loading ESM3 when all "
+                         "prompts are cached -> gen is RFD3-only -> seed-laning is VRAM-safe.")
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--out-dir", default=str(_OUTPUTS_ROOT / "_incoming" / "localization"))
     args = ap.parse_args()
@@ -523,7 +540,7 @@ def main():
     nca_G = {g: _ca(_pdb(args.pdb_dir, g)) for g in foreign}   # scoring-reference Cα for each foreign fold
     print("[loc] Cα counts:", {k: nca[k] for k in sorted(nca)})
 
-    caches = _precompute(foreign, args.pdb_dir, True, args.device, out_dir)
+    caches = _precompute(foreign, args.pdb_dir, True, args.device, out_dir, cache_dir=args.prompt_cache_dir)
 
     # ONE sampler configuration for the whole run, all three knobs together (dev docs/plan/81 §7).
     from spa.eval.sampler_arms import resolve_with_legacy
