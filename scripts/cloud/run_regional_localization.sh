@@ -17,6 +17,11 @@
 #   REPO_REF     (used by the submit boot clone)
 #   BUCKET       gs bucket; default gs://genomancer-spa-cache
 set -euo pipefail
+# Shared cloud-driver preamble (dev plan/156): spa_gpu_ld_path puts the container's CUDA libs on
+# LD_LIBRARY_PATH, the invariant step every H100 driver needs before torch can see the GPU. Sourced the
+# same way run_longfold_steer.sh does; _cloud_preamble.sh exists specifically to stop a bespoke driver
+# dropping this (its own header names the missing-LD_LIBRARY_PATH crash as the reason).
+. "$(dirname "${BASH_SOURCE[0]}")/_cloud_preamble.sh"
 log(){ printf '[regional-cloud %s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 
 BUCKET="${BUCKET:-gs://genomancer-spa-cache}"
@@ -33,9 +38,11 @@ RESTAG="${RESTAG:-$(date -u +%Y%m%d-%H%M%S)}"
 OUT_GCS="${OUT_GCS:-$BUCKET/eval/regional_long/${RESTAG}}"
 [ -n "${FOREIGN:-}" ] || { log "FATAL: FOREIGN (fold ids) is empty"; exit 2; }
 
-REPO="${REPO:-/opt/spa}"        # the git-cloned public repo (submit boot). ⛔ Do NOT cd here: it broke the
-# first probe (CUDA unavailable); run_longfold_steer.sh does not cd before its torch check and uses absolute
-# paths (spa is pip-installed in the image), so match it.
+REPO="${REPO:-/opt/spa}"   # git-cloned public repo (submit boot); spa is pip-installed, so use absolute
+                           # paths and do not cd, matching run_longfold_steer.sh.
+# GPU sanity: set the CUDA lib path FIRST (the real cause of the two failed probes in §10.3 was this
+# missing step, NOT the cd), then the identical torch check run_longfold_steer.sh uses.
+spa_gpu_ld_path
 python -c "import torch; assert torch.cuda.is_available(); print('GPU', torch.cuda.get_device_name(0))"
 
 # --- hydrate: ESM3 cache (no re-encode), PDB bundle (symlink to AF-<id>-...), spa ckpt ---
