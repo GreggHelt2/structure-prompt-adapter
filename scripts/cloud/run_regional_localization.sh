@@ -70,6 +70,15 @@ seedsub(){ local ln=$1 nl=$2 n=$3 q r s c i o=""; q=$((n/nl)); r=$((n%nl));
   for ((i=0;i<c;i++)); do o+="${seedarr[$((s+i))]},"; done; echo "${o%,}"; }
 
 t0=$(date +%s); nf=0
+# Background VRAM sampler (reuses the nvidia-smi memory.used pattern from run_mpnn_crossarch_local.sh):
+# records peak GPU memory so the 1-fold probe can SET GEN_LANES for the full run empirically. H100 VRAM is
+# uncertain and the A5000 spa_pmax fit does NOT transfer to sm_90, so we measure instead of guess. Lanes are
+# separate processes each loading its own model copy, so peak scales ~linearly with GEN_LANES (shared CUDA
+# context only), which makes the linear max-lane estimate CONSERVATIVE.
+VRAM_LOG="$SCRATCH/vram_samples.csv"
+( while :; do nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null; sleep 2; done ) > "$VRAM_LOG" &
+SAMPLER_PID=$!
+trap 'kill "$SAMPLER_PID" 2>/dev/null || true' EXIT
 IFS=',' read -ra IDS <<< "$FOREIGN"
 log "start: ${#IDS[@]} folds, draws=$NDRAW, GEN_LANES=$GEN_LANES, max_len=$MAX_LEN, out=$OUT_GCS"
 for id in "${IDS[@]}"; do
@@ -91,3 +100,14 @@ for id in "${IDS[@]}"; do
   nf=$((nf+1))
 done
 log "DONE: $nf folds in $(( ($(date +%s)-t0)/60 )) min; results at $OUT_GCS"
+
+# --- peak VRAM + suggested GEN_LANES for the full run (plan/174 §10.3's documented probe purpose) ---
+kill "$SAMPLER_PID" 2>/dev/null || true
+if [ -s "$VRAM_LOG" ]; then
+  read -r PEAK TOTAL < <(awk -F',' 'NR==1{gsub(/ /,"",$2); t=$2} {gsub(/ /,"",$1); if($1+0>m)m=$1+0} END{print m" "t}' "$VRAM_LOG")
+  USABLE=$(( TOTAL * 92 / 100 ))                                   # ~8% headroom
+  PERLANE=$(( PEAK / GEN_LANES )); [ "$PERLANE" -lt 1 ] && PERLANE=1   # lanes are separate processes => linear
+  SUGG=$(( USABLE / PERLANE )); [ "$SUGG" -lt 1 ] && SUGG=1
+  log "PEAK VRAM: ${PEAK} MiB of ${TOTAL} (at GEN_LANES=${GEN_LANES} => ~${PERLANE} MiB/lane). SUGGESTED_GEN_LANES=${SUGG} (conservative linear est; ${USABLE} usable / ${PERLANE} per lane). Cap at NDRAW=${NDRAW}."
+  gcloud storage cp "$VRAM_LOG" "$OUT_GCS/vram_samples.csv" >/dev/null 2>&1 || true
+fi
