@@ -80,6 +80,8 @@ add_env MOTIF_MANIFEST "${MOTIF_MANIFEST:-}"   # repo-relative manifest with cou
 add_env MOTIF_COUNTS "${MOTIF_COUNTS:-}"       # which motif counts to run, e.g. "1 2" (default in runner)
 add_env PDB_BUNDLE_TAR "${PDB_BUNDLE_TAR:-}"   # the <id>.pdb bundle for the motif source coords (GEN_ONLY skips the CDDB pull)
 add_env NSEQ "${NSEQ:-}"                       # override ProteinMPNN num_seqs (N); motif designability runs N=4 (plan/172); empty = manifest default
+add_env MOTIF_LAMBDA "${MOTIF_LAMBDA:-}"       # motif spa-arm λ (plan/172 §4a Pass-2 = 2); empty = runner default 1
+add_env MOTIF_CONDITIONS "${MOTIF_CONDITIONS:-}"  # motif arms: empty = [baseline,spa] (Pass-1); [spa] for the λ2 Pass-2 (reuse the Pass-1 λ0 baseline)
 add_env PREP_URI "${PREP_URI:-}"
 add_env RESULTS_URI "${RESULTS_URI:-}"
 # tensor-extract job knobs (run_extract_prompt_tensors.sh):

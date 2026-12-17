@@ -59,6 +59,11 @@ MOTIF_PDB_DIR="${MOTIF_PDB_DIR:-$SCRATCH/perclass_pdb}"
 # motif path can honour an env NSEQ without inheriting the soft-only manifest's value. Empty -> fall back to
 # the motif manifest's num_seqs (~:287).
 MOTIF_NSEQ="${NSEQ:-}"
+# Motif λ + conditions (plan/172 §4a Pass-2). Defaults preserve Pass-1 (λ1, both arms); for the λ2 Pass-2
+# set MOTIF_LAMBDA=2 MOTIF_CONDITIONS=[spa] to generate only the λ2 spa arm and pair against the stored
+# Pass-1 λ0 motif-only baseline. ⚠️ A λ2 run MUST use a distinct RESULTS_URI so it does not clobber λ1.
+MOTIF_LAMBDA="${MOTIF_LAMBDA:-1}"
+MOTIF_CONDITIONS="${MOTIF_CONDITIONS:-[baseline,spa]}"
 # ⛔ Motif mode skips the CDDB pull (GEN_ONLY=1 below): the motif coords come from the <id>.pdb bundle
 # (:124-131), and the DESIGNABILITY path needs no CDDB reference either (designability = self-consistency
 # scRMSD from the refolds, scored with prompt=None; flywheel.py:277,288). So this stays set for designability
@@ -262,7 +267,7 @@ run_motif_cell () {
   log "motif cell $id/c$cnt (L=$len, hard⊕soft, baseline+spa λ1, contig=$contig)"
   # NB: eval.length is NOT set; the motif contig sets the design length (== prompt N, M=N mask). plan/168.
   local ARGS=( variant=C_n_by_1536 hardware=cloud_h100
-         "eval.conditions=[baseline,spa]" "eval.lambda_scale=[1]"
+         "eval.conditions=$MOTIF_CONDITIONS" "eval.lambda_scale=[$MOTIF_LAMBDA]"
          "eval.num_designs=$K" "eval.seeds=$SEEDS"
          "${SAMPLER_ARGS[@]}" eval.deterministic=true
          "eval.ckpt=/workspace/weights/spa.pt"
