@@ -99,7 +99,14 @@ for id in "${IDS[@]}"; do
     pids+=("$!")
   done
   fail=0; for p in "${pids[@]}"; do wait "$p" || fail=1; done
-  [ "$fail" = 0 ] || { log "FAIL $id (see lane logs)"; sed -n '1,40p' "$ROOT"/lane*.log || true; exit 1; }
+  if [ "$fail" != 0 ]; then
+    # Dump the TAIL of each lane log (the Python exception prints LAST, so head-only truncates it) AND
+    # upload the full logs to GCS, since the container is torn down on exit and the logs are otherwise lost.
+    log "FAIL $id -- lane log tails + GCS upload:"
+    for lg in "$ROOT"/lane*.log; do log "---- $lg (tail 150) ----"; tail -n 150 "$lg" 2>/dev/null || true; done
+    gcloud storage cp "$ROOT"/lane*.log "$OUT_GCS/$id/" >/dev/null 2>&1 || true
+    exit 1
+  fi
   log "done $id -> upload"
   gcloud storage cp -r "$ROOT" "$OUT_GCS/$id" >/dev/null
   nf=$((nf+1))
