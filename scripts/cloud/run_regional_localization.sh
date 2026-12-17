@@ -44,6 +44,11 @@ REPO="${REPO:-/opt/spa}"   # git-cloned public repo (submit boot); spa is pip-in
 # missing step, NOT the cd), then the identical torch check run_longfold_steer.sh uses.
 spa_gpu_ld_path
 python -c "import torch; assert torch.cuda.is_available(); print('GPU', torch.cuda.get_device_name(0))"
+# Install the freshly-cloned repo as the `spa` package. The boot (BOOT_CHECKOUT) only git-checks-out
+# /opt/spa; it does NOT pip-install, so `import spa` fails without this. run_longfold_steer.sh does exactly
+# this at its line 78; omitting it is why probe_localization.py hit `ModuleNotFoundError: No module named
+# 'spa'`. --no-deps because the deps are baked into the spa-combined image.
+spa_install_repo "$REPO"
 
 # --- hydrate: ESM3 cache (no re-encode), PDB bundle (symlink to AF-<id>-...), spa ckpt ---
 PCACHE="$SCRATCH/pcache"; PDBRAW="$SCRATCH/pdb_raw"; PDBDIR="$SCRATCH/pdb"; WEIGHTS="$SCRATCH/weights"
