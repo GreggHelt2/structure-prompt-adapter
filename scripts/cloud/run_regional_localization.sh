@@ -33,8 +33,9 @@ RESTAG="${RESTAG:-$(date -u +%Y%m%d-%H%M%S)}"
 OUT_GCS="${OUT_GCS:-$BUCKET/eval/regional_long/${RESTAG}}"
 [ -n "${FOREIGN:-}" ] || { log "FATAL: FOREIGN (fold ids) is empty"; exit 2; }
 
-REPO="${REPO:-/opt/spa}"        # the git-cloned public repo (submit boot)
-cd "$REPO"
+REPO="${REPO:-/opt/spa}"        # the git-cloned public repo (submit boot). ⛔ Do NOT cd here: it broke the
+# first probe (CUDA unavailable); run_longfold_steer.sh does not cd before its torch check and uses absolute
+# paths (spa is pip-installed in the image), so match it.
 python -c "import torch; assert torch.cuda.is_available(); print('GPU', torch.cuda.get_device_name(0))"
 
 # --- hydrate: ESM3 cache (no re-encode), PDB bundle (symlink to AF-<id>-...), spa ckpt ---
@@ -69,7 +70,7 @@ for id in "${IDS[@]}"; do
   pids=()
   for ((ln=0; ln<GEN_LANES; ln++)); do
     SUB="$(seedsub "$ln" "$GEN_LANES" "$NDRAW")"; [ -z "$SUB" ] && continue
-    python scripts/eval/probe_localization.py \
+    python "$REPO/scripts/eval/probe_localization.py" \
       --foreign "$id" --frames balanced --lambdas 1 --num-designs 1 \
       --seeds "$SUB" --no-global --ckpt "$WEIGHTS/spa.pt" --sampler-arm rfd3 --deterministic \
       --max-len "$MAX_LEN" --prompt-cache-dir "$PCACHE" --pdb-dir "$PDBDIR" \
