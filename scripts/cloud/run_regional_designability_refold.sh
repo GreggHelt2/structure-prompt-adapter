@@ -82,12 +82,17 @@ foldsub(){ local ln=$1 nl=$2 n=$NFOLD q r s c i o=""; q=$((n/nl)); r=$((n%nl));
 
 t0=$(date +%s); pids=()
 for ((ln=0; ln<FOLD_LANES; ln++)); do
-  SUB="$(foldsub "$ln" "$FOLD_LANES")"; [ -z "$SUB" ] && continue
+  SUB="$(foldsub "$ln" "$FOLD_LANES")"
+  if [ -z "$SUB" ]; then continue; fi   # ⛔ NOT `[ -z ] && continue`: under set -e a false test exits the script
   log "lane $ln: folds $SUB"
-  python "$REPO/scripts/eval/score_lambda_designability.py" \
-    --run-dir "$STAGED" --arms free,localized_l1 --folds "$SUB" \
-    --num-seqs "$NSEQ" --proteinmpnn-seed "$MPNN_SEED" --of3-batch-size 1 \
-    --out-dir "$OUT/lane$ln" > "$OUT/lane$ln.log" 2>&1 &
+  # ⭐ tee to BOTH the container stdout (so a crash/traceback is VISIBLE in the Vertex logs live, not
+  # trapped in a file the FAIL branch may never reach if the container is OOM-killed) AND the lane log.
+  # set -o pipefail makes the pipeline return python's non-zero even though tee/sed exit 0, so failure
+  # detection still works; $! is the subshell, wait on it returns the pipeline (= python) status.
+  { python "$REPO/scripts/eval/score_lambda_designability.py" \
+      --run-dir "$STAGED" --arms free,localized_l1 --folds "$SUB" \
+      --num-seqs "$NSEQ" --proteinmpnn-seed "$MPNN_SEED" --of3-batch-size 1 \
+      --out-dir "$OUT/lane$ln" 2>&1 | tee "$OUT/lane$ln.log" | sed "s/^/[lane$ln] /"; } &
   pids+=("$!")
 done
 fail=0; for p in "${pids[@]}"; do wait "$p" || fail=1; done
