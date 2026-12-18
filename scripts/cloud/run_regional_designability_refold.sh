@@ -104,22 +104,25 @@ if [ "$fail" != 0 ]; then
   exit 1
 fi
 
-# --- contract-v3 assertion: the banner is printed to STDERR by of3_determinism_patch (CONTRACT=3) and,
-# because score_lambda_designability runs OF3 IN-PROCESS (OF3Refolder, not a subprocess), it is captured
-# in each lane log by the `2>&1 | tee lane$ln.log` above. There is NO of3_subprocess.log on this path
-# (that file exists only on run_longfold_steer.sh's subprocess path). Guard every grep: a zero match
-# must NOT trip `set -e` (the brace group exits 0 so pipefail does not propagate grep's exit 1 into the
-# `$(...)` assignment -- the exact bug that silently killed the first probe before it logged anything).
-LANELOGS=$(ls "$OUT"/lane*.log 2>/dev/null | wc -l)
-V3=$( { grep -l 'contract v3' "$OUT"/lane*.log 2>/dev/null || true; } | wc -l)
-DEG=$( { grep -l 'no datapoint identity' "$OUT"/lane*.log 2>/dev/null || true; } | wc -l)
-log "OF3 lane logs=$LANELOGS carry 'contract v3'=$V3 degradation=$DEG"
-if [ "$LANELOGS" -eq 0 ] || [ "$V3" -ne "$LANELOGS" ] || [ "$DEG" -ne 0 ]; then
-  log "⛔ contract-v3 banner check FAILED (lanelogs=$LANELOGS v3=$V3 degrade=$DEG); uploading for inspection, exiting 5"
+# --- contract-v3 assertion: of3_determinism_patch prints the banner to the OF3 SUBPROCESS stderr
+# (file=sys.stderr), which OF3Refolder._run_openfold CAPTURES and writes to
+# <out>/<fold>/of3/of3_batch/of3_subprocess.log (openfold3.py:286) -- the SAME file the working
+# run_longfold_steer.sh checks, and CONFIRMED present+carrying the banner in the A5000 run's real
+# artifacts. (The banner does NOT reach the lane stdout log, because subprocess.run captures it.)
+# ⛔ GUARD every grep with a brace-group `|| true`: an UNGUARDED `V3=$(grep ... | wc -l)` under
+# `set -euo pipefail` inherits grep's exit 1 on a zero match and set -e kills the driver BEFORE it can
+# log -- the silent-death failure mode of the earlier probes. With the guard, a zero/partial match now
+# fails CLEANLY through the exit-5 branch (logged), so the next run shows the cause instead of dying mute.
+LOGS=$(find "$OUT" -name of3_subprocess.log 2>/dev/null | wc -l)
+V3=$( { grep -rl 'contract v3' "$OUT" --include=of3_subprocess.log 2>/dev/null || true; } | wc -l)
+DEG=$( { grep -rl 'no datapoint identity' "$OUT" --include=of3_subprocess.log 2>/dev/null || true; } | wc -l)
+log "OF3 subprocess logs=$LOGS carry 'contract v3'=$V3 degradation=$DEG"
+if [ "$LOGS" -eq 0 ] || [ "$V3" -ne "$LOGS" ] || [ "$DEG" -ne 0 ]; then
+  log "⛔ contract-v3 banner check FAILED (logs=$LOGS v3=$V3 degrade=$DEG); uploading for inspection, exiting 5"
   gcloud storage cp -r "$OUT" "$OUT_GCS/" >/dev/null 2>&1 || true
   exit 5
 fi
-log "✅ contract v3 confirmed in all $LANELOGS lane logs; no degradation. $NFOLD folds in ${MIN} min."
+log "✅ contract v3 confirmed in all $LOGS OF3 subprocess logs; no degradation. $NFOLD folds in ${MIN} min."
 
 # --- upload results + the probe's VRAM/lane suggestion ---
 gcloud storage cp -r "$OUT" "$OUT_GCS/results" >/dev/null
