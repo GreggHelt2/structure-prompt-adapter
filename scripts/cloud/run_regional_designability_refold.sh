@@ -104,17 +104,22 @@ if [ "$fail" != 0 ]; then
   exit 1
 fi
 
-# --- contract-v3 assertion: verify the banner in the OF3 logs, do not trust the flag ---
-LOGS=$(find "$OUT" -name 'of3_subprocess.log' | wc -l)
-V3=$(grep -rl 'contract v3' "$OUT" --include=of3_subprocess.log 2>/dev/null | wc -l)
-DEG=$(grep -rl 'no datapoint identity' "$OUT" --include=of3_subprocess.log 2>/dev/null | wc -l)
-log "OF3 subprocess logs=$LOGS carry 'contract v3'=$V3 degradation=$DEG"
-if [ "$LOGS" -eq 0 ] || [ "$V3" -ne "$LOGS" ] || [ "$DEG" -ne 0 ]; then
-  log "⛔ contract-v3 banner check FAILED (logs=$LOGS v3=$V3 degrade=$DEG); uploading for inspection, exiting 5"
+# --- contract-v3 assertion: the banner is printed to STDERR by of3_determinism_patch (CONTRACT=3) and,
+# because score_lambda_designability runs OF3 IN-PROCESS (OF3Refolder, not a subprocess), it is captured
+# in each lane log by the `2>&1 | tee lane$ln.log` above. There is NO of3_subprocess.log on this path
+# (that file exists only on run_longfold_steer.sh's subprocess path). Guard every grep: a zero match
+# must NOT trip `set -e` (the brace group exits 0 so pipefail does not propagate grep's exit 1 into the
+# `$(...)` assignment -- the exact bug that silently killed the first probe before it logged anything).
+LANELOGS=$(ls "$OUT"/lane*.log 2>/dev/null | wc -l)
+V3=$( { grep -l 'contract v3' "$OUT"/lane*.log 2>/dev/null || true; } | wc -l)
+DEG=$( { grep -l 'no datapoint identity' "$OUT"/lane*.log 2>/dev/null || true; } | wc -l)
+log "OF3 lane logs=$LANELOGS carry 'contract v3'=$V3 degradation=$DEG"
+if [ "$LANELOGS" -eq 0 ] || [ "$V3" -ne "$LANELOGS" ] || [ "$DEG" -ne 0 ]; then
+  log "⛔ contract-v3 banner check FAILED (lanelogs=$LANELOGS v3=$V3 degrade=$DEG); uploading for inspection, exiting 5"
   gcloud storage cp -r "$OUT" "$OUT_GCS/" >/dev/null 2>&1 || true
   exit 5
 fi
-log "✅ contract v3 confirmed in all $LOGS OF3 logs; no degradation. $NFOLD folds in ${MIN} min."
+log "✅ contract v3 confirmed in all $LANELOGS lane logs; no degradation. $NFOLD folds in ${MIN} min."
 
 # --- upload results + the probe's VRAM/lane suggestion ---
 gcloud storage cp -r "$OUT" "$OUT_GCS/results" >/dev/null
