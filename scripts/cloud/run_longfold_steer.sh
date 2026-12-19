@@ -201,6 +201,12 @@ if [ -n "$DYNAMIC_LANES" ]; then
   export SPA_GEN_LOCK=0
   export SPA_GEN_LOCK_REASON="DYNAMIC_LANES: concurrency VRAM-bounded by 1643+0.1573*L^2 <= ${VRAM_BUDGET_MIB} MiB (plan/100 §6a.2a); concurrent generation is safe"
   log "DYNAMIC_LANES on: per-fold footprint 1643+0.1573*L^2, budget ${VRAM_BUDGET_MIB} MiB; gen mutex disabled"
+elif [ "${FOLD_LANES:-1}" -gt 1 ]; then
+  # ⛔ ANTI-REVERT TRIPWIRE (Gregg, 2026-12-18): a FIXED FOLD_LANES on an H100 gen job is a recurring
+  # mistake. It is capped by the LONGEST fold (e.g. 3 at L=400) and UNDER-USES the card on shorter folds
+  # (L=204 fits ~9). The A5000's dynamic laning is PROVEN and PORTS here (plan/100 §6a.2a).
+  log "⚠️⚠️ FIXED FOLD_LANES=$FOLD_LANES on an H100 gen job UNDER-USES the card (short folds pack 5-10)."
+  log "⚠️⚠️ Prefer DYNAMIC_LANES=1 (plan/100 §6a.2a). Fixed is a KNOWN recurring revert; use it only on purpose."
 fi
 declare -A _LANE_COST=()   # background pid -> its footprint MiB (so a finishing lane frees exactly its share)
 _LANE_MIB=0
@@ -370,18 +376,25 @@ for p in json.load(open('$MMAN'))['prompts']:
   nm=$(wc -l < "$OUT/motif_cells.tsv")
   log "HARD⊕SOFT mode (plan/168): $nm (fold,count) cells, counts=$MOTIF_COUNTS, FOLD_LANES=$FOLD_LANES, subset=${SUBSET_IDS:-ALL}"
   ncell=0
-  while IFS=$'\t' read -r id len cnt contig; do
-    [ -z "$id" ] && continue
-    ncell=$((ncell+1)); po="$OUT/${id}_c${cnt}"
-    if [ -n "$DYNAMIC_LANES" ]; then
-      _launch_budgeted "$len" run_motif_cell "$id" "$len" "$cnt" "$contig" "$po"
-    elif [ "$FOLD_LANES" -gt 1 ]; then
-      run_motif_cell "$id" "$len" "$cnt" "$contig" "$po" &
-      while [ "$(jobs -rp | wc -l)" -ge "$FOLD_LANES" ]; do wait -n; done
-    else
-      run_motif_cell "$id" "$len" "$cnt" "$contig" "$po"
-    fi
-  done < "$OUT/motif_cells.tsv"
+  MOTIF_LAMBDAS="${MOTIF_LAMBDAS:-$MOTIF_LAMBDA}"   # comma/space list -> sweep λ in ONE job; default = single MOTIF_LAMBDA (backward compat)
+  _nlam=$(printf '%s' "${MOTIF_LAMBDAS//,/ }" | wc -w)
+  for mlam in ${MOTIF_LAMBDAS//,/ }; do
+    MOTIF_LAMBDA="$mlam"
+    [ "$_nlam" -gt 1 ] && log "===== motif λ=$mlam ($(wc -l < "$OUT/motif_cells.tsv") folds) ====="
+    while IFS=$'\t' read -r id len cnt contig; do
+      [ -z "$id" ] && continue
+      ncell=$((ncell+1))
+      if [ "$_nlam" -gt 1 ]; then po="$OUT/${id}_c${cnt}_l${mlam}"; else po="$OUT/${id}_c${cnt}"; fi
+      if [ -n "$DYNAMIC_LANES" ]; then
+        _launch_budgeted "$len" run_motif_cell "$id" "$len" "$cnt" "$contig" "$po"
+      elif [ "$FOLD_LANES" -gt 1 ]; then
+        run_motif_cell "$id" "$len" "$cnt" "$contig" "$po" &
+        while [ "$(jobs -rp | wc -l)" -ge "$FOLD_LANES" ]; do wait -n; done
+      else
+        run_motif_cell "$id" "$len" "$cnt" "$contig" "$po"
+      fi
+    done < "$OUT/motif_cells.tsv"
+  done
   wait
   ok=$(find "$OUT" -name .CELL_DONE 2>/dev/null | wc -l)
   log "===== HARDSOFT-PERCLASS (plan/168) DONE: $ok/$ncell cells -> $RESULTS_URI/hardsoft ====="
