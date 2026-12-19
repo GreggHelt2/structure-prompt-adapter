@@ -90,17 +90,22 @@ _validate_repo_ref() {
   echo ">>> [pin] REPO_REF '${REPO_REF}' verified as a fetchable remote ref" >&2
 }
 
-# --- GUARD: refuse a 2nd job in a region that already has one (H100 quota = 1 per region) ------
-# WHY (2026-11-15, after 6 jobs were submitted at once against the quota). H100 quota is 1
-# a3-highgpu-1g PER REGION (the always-loaded `h100-quota-per-region` memory): a 2nd job in a region
-# whose slot is taken just sits quota-blocked in us-west1, and in us-central1 FAILS after ~80 min with
-# a capacity timeout. The convention is to CHAIN one job per region (watch_job.sh -> launch next). This
-# catches a double-submit at SUBMIT time, at zero cost, before a job is created.
+# --- GUARD: refuse submitting past the per-region H100 quota (2 per region) --------------------
+# WHY (2026-11-15, after 6 jobs were submitted at once against the quota; LIMIT raised 1->2 on
+# 2026-12-16). H100 a3-highgpu-1g quota is now 2 PER REGION (the always-loaded `h100-quota-per-region`
+# memory), 4 total across us-central1 + us-west1, NOT fungible across regions. A submit past the
+# per-region quota just sits quota-blocked (us-west1) or FAILS after ~80 min (us-central1). The
+# convention beyond the quota is to CHAIN (watch_job.sh -> launch next). This catches an over-submit at
+# SUBMIT time, at zero cost, before a job is created.
+# ⚠️ QUOTA != CAPACITY: us-central1 is capacity-tight, so even a 2nd job within quota may still FAIL
+#    after ~80 min on capacity (retry ON_DEMAND / the other region). The guard enforces quota, not capacity.
 # ⛔ Checks THIS project's jobs in the region; a separate GCP project sharing the account is not seen.
 # Skipped under DRY_RUN (previewing creates nothing). Deliberate queue: SPA_ALLOW_REGION_BUSY=<reason 12+ chars>.
+# Override the per-region limit with SPA_REGION_JOB_LIMIT (default 2).
 _validate_region_free() {
   [ "${DRY_RUN:-0}" = "1" ] && return 0
-  local region="${REGION:-}" reason="${SPA_ALLOW_REGION_BUSY:-}" busy
+  local region="${REGION:-}" reason="${SPA_ALLOW_REGION_BUSY:-}" busy n
+  local limit="${SPA_REGION_JOB_LIMIT:-2}"
   [ -n "$region" ] || { echo ">>> [pin] REGION unset at guard time; skipping region-occupancy check" >&2; return 0; }
   if [ -n "$reason" ]; then
     [ "${#reason}" -ge 12 ] || { echo "FATAL: SPA_ALLOW_REGION_BUSY must state a reason of 12+ chars." >&2; exit 2; }
@@ -109,17 +114,19 @@ _validate_region_free() {
   fi
   busy="$("${GCLOUD:-gcloud}" ai custom-jobs list --project="${PROJECT:-spa-dev-499900}" \
             --region="$region" --filter='state=JOB_STATE_RUNNING OR state=JOB_STATE_PENDING' \
-            --format='value(name)' 2>/dev/null | head -3)"
-  if [ -n "$busy" ]; then
-    echo "FATAL: region $region already has a RUNNING/PENDING job; H100 quota is 1 per region." >&2
-    echo "       A 2nd job just sits quota-blocked (us-west1) or FAILS after ~80 min (us-central1)." >&2
-    echo "       CHAIN instead: watch the running job (scripts/cloud/watch_job.sh <id> $region)," >&2
-    echo "       then submit the next when it finishes. Occupying job(s):" >&2
-    echo "$busy" | sed 's/^/         /' >&2
+            --format='value(name)' 2>/dev/null)"
+  n=$(printf '%s\n' "$busy" | grep -c . || true)   # grep -c exits 1 on 0 matches; || true keeps set -e happy
+  if [ "$n" -ge "$limit" ]; then
+    echo "FATAL: region $region already has $n RUNNING/PENDING job(s); H100 quota is $limit per region." >&2
+    echo "       Quota was raised 1->2 per region on 2026-12-16; beyond $limit, CHAIN:" >&2
+    echo "       watch the running job (scripts/cloud/watch_job.sh <id> $region), then submit the next." >&2
+    echo "       NB quota != capacity: a 2nd us-central1 job may still FAIL after ~80 min on capacity." >&2
+    echo "       Occupying job(s):" >&2
+    printf '%s\n' "$busy" | head -3 | sed 's/^/         /' >&2
     echo "       To queue deliberately anyway: SPA_ALLOW_REGION_BUSY='<reason, 12+ chars>'." >&2
     exit 2
   fi
-  echo ">>> [pin] region $region is free (no running/pending job)" >&2
+  echo ">>> [pin] region $region has $n/$limit RUNNING/PENDING job(s); room to submit" >&2
 }
 
 _pin_repo_ref
