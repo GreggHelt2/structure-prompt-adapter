@@ -64,6 +64,9 @@ MOTIF_NSEQ="${NSEQ:-}"
 # Pass-1 λ0 motif-only baseline. ⚠️ A λ2 run MUST use a distinct RESULTS_URI so it does not clobber λ1.
 MOTIF_LAMBDA="${MOTIF_LAMBDA:-1}"
 MOTIF_CONDITIONS="${MOTIF_CONDITIONS:-[baseline,spa]}"
+# MOTIF_SELF_PROMPT: true = non-overlap mask (motif rows masked out of the soft prompt; results/94 + paper §3.5, as-run);
+# false = UNMASKED whole-chain soft prompt covers the motif rows too (plan/169; inert vs masked, ±0.006 results/118 §2).
+MOTIF_SELF_PROMPT="${MOTIF_SELF_PROMPT:-true}"
 # ⛔ Motif mode skips the CDDB pull (GEN_ONLY=1 below): the motif coords come from the <id>.pdb bundle
 # (:124-131), and the DESIGNABILITY path needs no CDDB reference either (designability = self-consistency
 # scRMSD from the refolds, scored with prompt=None; flywheel.py:277,288). So this stays set for designability
@@ -188,6 +191,28 @@ if [ "$FOLD_LANES" -gt 1 ]; then
   log "FOLD_LANES>1: generation mutex DISABLED so the lanes run concurrently (VRAM-bounded, not serialized)"
 fi
 
+# --- DYNAMIC VRAM-BUDGETED fold-laning (plan/100 §6a.2a: the A5000 spa_pmax approach, ported to the H100) ---
+# Instead of a FIXED FOLD_LANES, bound concurrency by each fold's RFD3-gen footprint so SHORT folds pack
+# denser (5-10 lanes) while the longest self-cap (~3 at L=400). Same formula; a cell launches ONLY if it
+# still fits, so concurrency is order-independent and never OOMs regardless of the cell-list order.
+DYNAMIC_LANES="${DYNAMIC_LANES:-}"               # set=1 -> VRAM-budgeted concurrency (overrides FOLD_LANES)
+VRAM_BUDGET_MIB="${VRAM_BUDGET_MIB:-78000}"      # 80 GiB minus margin; the formula over-predicts vs measured (probe 648101150398087168: L=400 25.12 GiB reserved vs formula 26.0)
+if [ -n "$DYNAMIC_LANES" ]; then
+  export SPA_GEN_LOCK=0
+  export SPA_GEN_LOCK_REASON="DYNAMIC_LANES: concurrency VRAM-bounded by 1643+0.1573*L^2 <= ${VRAM_BUDGET_MIB} MiB (plan/100 §6a.2a); concurrent generation is safe"
+  log "DYNAMIC_LANES on: per-fold footprint 1643+0.1573*L^2, budget ${VRAM_BUDGET_MIB} MiB; gen mutex disabled"
+fi
+declare -A _LANE_COST=()   # background pid -> its footprint MiB (so a finishing lane frees exactly its share)
+_LANE_MIB=0
+_footprint_mib(){ python -c "print(int(1643+0.1573*$1*$1))"; }
+_reap_lanes(){ local p; for p in "${!_LANE_COST[@]}"; do kill -0 "$p" 2>/dev/null || { _LANE_MIB=$((_LANE_MIB-${_LANE_COST[$p]})); unset '_LANE_COST[$p]'; }; done; }
+# _launch_budgeted <L> <cmd...> : wait until <cmd>'s footprint fits the remaining budget, then launch in background.
+_launch_budgeted(){ local L=$1; shift; local c; c=$(_footprint_mib "$L"); _reap_lanes
+  while [ "${#_LANE_COST[@]}" -gt 0 ] && [ $((_LANE_MIB + c)) -gt "$VRAM_BUDGET_MIB" ]; do sleep 2; _reap_lanes; done
+  "$@" & local pid=$!; _LANE_COST[$pid]=$c; _LANE_MIB=$((_LANE_MIB + c))
+  log "  lane+ pid=$pid L=$L cost=${c}MiB in-flight=${#_LANE_COST[@]} mib=${_LANE_MIB}/${VRAM_BUDGET_MIB}"
+}
+
 # --- Per-(fold,lambda)-cell loop (id<TAB>length), fold-laned FOLD_LANES at a time ---
 python -c "import json,os
 sub=set(x for x in os.environ.get('SUBSET_IDS','').split(',') if x)
@@ -272,7 +297,7 @@ run_motif_cell () {
          "${SAMPLER_ARGS[@]}" eval.deterministic=true
          "eval.ckpt=/workspace/weights/spa.pt"
          "eval.prompt_cache=$pt" "eval.prompt_id=$id"
-         "+eval.motif.source_pdb=$pdb" "+eval.motif.contig='$contig'" "+eval.motif.self_prompt=true"
+         "+eval.motif.source_pdb=$pdb" "+eval.motif.contig='$contig'" "+eval.motif.self_prompt=$MOTIF_SELF_PROMPT"
          "paths.rfd3_ckpt=/workspace/weights/rfd3_latest.ckpt"
          "eval.out_dir=$po" )
   # STAGE=designability: add ProteinMPNN -> OpenFold3 (self-consistency scRMSD), mirroring the soft-only
@@ -348,7 +373,9 @@ for p in json.load(open('$MMAN'))['prompts']:
   while IFS=$'\t' read -r id len cnt contig; do
     [ -z "$id" ] && continue
     ncell=$((ncell+1)); po="$OUT/${id}_c${cnt}"
-    if [ "$FOLD_LANES" -gt 1 ]; then
+    if [ -n "$DYNAMIC_LANES" ]; then
+      _launch_budgeted "$len" run_motif_cell "$id" "$len" "$cnt" "$contig" "$po"
+    elif [ "$FOLD_LANES" -gt 1 ]; then
       run_motif_cell "$id" "$len" "$cnt" "$contig" "$po" &
       while [ "$(jobs -rp | wc -l)" -ge "$FOLD_LANES" ]; do wait -n; done
     else
@@ -380,7 +407,9 @@ while IFS=$'\t' read -r id len; do
   for lam in $LAM_CELLS; do
     ncell=$((ncell+1))
     if [ -n "$SCALAR_LAMBDA" ]; then po="$OUT/${id}_l${lam}"; rtag="_l${lam}"; else po="$OUT/$id"; rtag="$RESTAG"; fi
-    if [ "$FOLD_LANES" -gt 1 ]; then
+    if [ -n "$DYNAMIC_LANES" ]; then
+      _launch_budgeted "$len" run_cell "$id" "$len" "$lam" "$po" "$rtag"
+    elif [ "$FOLD_LANES" -gt 1 ]; then
       run_cell "$id" "$len" "$lam" "$po" "$rtag" &
       while [ "$(jobs -rp | wc -l)" -ge "$FOLD_LANES" ]; do wait -n; done
     else

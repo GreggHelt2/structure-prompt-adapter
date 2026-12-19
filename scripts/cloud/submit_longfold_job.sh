@@ -82,6 +82,9 @@ add_env PDB_BUNDLE_TAR "${PDB_BUNDLE_TAR:-}"   # the <id>.pdb bundle for the mot
 add_env NSEQ "${NSEQ:-}"                       # override ProteinMPNN num_seqs (N); motif designability runs N=4 (plan/172); empty = manifest default
 add_env MOTIF_LAMBDA "${MOTIF_LAMBDA:-}"       # motif spa-arm λ (plan/172 §4a Pass-2 = 2); empty = runner default 1
 add_env MOTIF_CONDITIONS "${MOTIF_CONDITIONS:-}"  # motif arms: empty = [baseline,spa] (Pass-1); [spa] for the λ2 Pass-2 (reuse the Pass-1 λ0 baseline)
+add_env MOTIF_SELF_PROMPT "${MOTIF_SELF_PROMPT:-}"  # false = UNMASKED whole-chain soft (plan/169); empty = runner default true (masked)
+add_env DYNAMIC_LANES "${DYNAMIC_LANES:-}"          # 1 = VRAM-budgeted dynamic fold-laning (plan/100 §6a.2a); overrides FOLD_LANES
+add_env VRAM_BUDGET_MIB "${VRAM_BUDGET_MIB:-}"      # dynamic-lane budget MiB (runner default 78000)
 add_env PREP_URI "${PREP_URI:-}"
 add_env RESULTS_URI "${RESULTS_URI:-}"
 # tensor-extract job knobs (run_extract_prompt_tensors.sh):
