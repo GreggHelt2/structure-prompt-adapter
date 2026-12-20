@@ -217,6 +217,11 @@ def _precompute(ids, pdb_dir, strip, device, out_dir, cache_dir=None):
 # --------------------------------------------------------------------------------------------------
 # Run one example (all conditions) on a freshly-built engine
 # --------------------------------------------------------------------------------------------------
+# determinism-exempt: this probe is ADHERENCE-ONLY (no ProteinMPNN/OF3 refold; see the module
+# docstring). The `deterministic=False` below is the RFD3-GENERATION default (opt-in via
+# --deterministic, which sets eval.deterministic), NOT an eval.flywheel.refolder.deterministic
+# setting. There is no refolder in this script, so the contract-v3 refolder-determinism rule
+# (plan/106 §4a) does not apply here.
 
 
 def _run_example(ex, prompt_cache_pt, ckpt, lambdas, K, seed, sampler, feather, out_dir, device, nca_G,
