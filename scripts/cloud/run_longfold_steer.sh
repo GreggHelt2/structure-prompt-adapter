@@ -338,10 +338,17 @@ run_motif_cell () {
     return 0
   fi
   if python "$SPA_REPO/scripts/eval/run_flywheel.py" "${ARGS[@]}" </dev/null; then
-    # designability: upload the per-cell metrics JSON to the soft-only run_cell layout
-    # ($RESULTS_URI/$STAGE/<id>_c<cnt>.json) so VERIFY/aggregation find it; the refold .cif tree rides the
-    # desig push below (spa_push_results cp -r). Adherence (no JSON path here) is unchanged.
-    [ "$STAGE" = "designability" ] && gcloud storage cp "$po/flywheel_results.json" "$RESULTS_URI/$STAGE/${id}_c${cnt}.json" 2>/dev/null
+    # designability: upload the per-cell metrics JSON to the soft-only run_cell layout so VERIFY/aggregation
+    # find it; the refold .cif tree rides the desig push below (spa_push_results cp -r). Adherence (no JSON
+    # path here) is unchanged.
+    # ⛔ FIX 2026-12-24 (plan/172 §4b, results/128 §4): dest = $(basename "$po").json, which MATCHES the cells/
+    # dir name ($OUT/<id>_c<cnt>[_l<λ>], set at the loop below). The OLD dest ${id}_c${cnt}.json dropped λ, so a
+    # MOTIF_LAMBDAS SWEEP (per-λ loop) overwrote one file per fold and only the LAST λ survived here (the per-λ
+    # data still lived complete under cells/, which is why row-7 results/128 was unaffected: it reads cells/).
+    # Deriving from $po (a function ARG, not the shared global $MOTIF_LAMBDA) is both λ-correct and RACE-FREE
+    # under FOLD_LANES>1, and byte-identical to the old name for a SINGLE-λ run (po has no _l suffix then), so
+    # results/118/120's aggregators that read <id>_c<cnt>.json are unaffected.
+    [ "$STAGE" = "designability" ] && gcloud storage cp "$po/flywheel_results.json" "$RESULTS_URI/$STAGE/$(basename "$po").json" 2>/dev/null
     spa_push_results "$po" "$RESULTS_URI/hardsoft/cells" "$PUSH_MODE"; touch "$po/.CELL_DONE"
     log "$id/c$cnt OK -> structures"
   else
