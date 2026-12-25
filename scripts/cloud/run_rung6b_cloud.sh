@@ -64,6 +64,24 @@ if [ "$STAGE" = "designability" ]; then export OF3_RUNNER_YAML="$SPA_REPO/config
 export PROTEINMPNN_REPO="$MPNN_REPO"
 # ⭐ SHARED ESM3 prompt cache: embed each fold ONCE across all cells/seeds (dev plan/161).
 export SPA_PROMPT_CACHE=/workspace/prompt_cache; mkdir -p "$SPA_PROMPT_CACHE"
+# ⭐ ESM3 CACHE REUSE (dev plan/177, Gregg 2026-12-25): hydrate the PUBLISHED perclass_chosen_v1 cache and
+# bridge the naming, so prompts are NOT re-encoded in-container. The cache files are <id>.pt; probe_two_steer
+# keys SPA_PROMPT_CACHE by the AF-<id> PDB stem, so symlink <id>.pt -> AF-<id>-...pt. A fresh encode is
+# byte-identical to these tensors (dev 174 §10.1), and folds absent from the cache (e.g. control folds) fall
+# back to a fresh in-container encode. Set CACHE_TAR= (empty) to disable and encode fresh.
+CACHE_TAR="${CACHE_TAR:-$BUCKET/prompt_caches/perclass_chosen_v1.tar}"
+if [ -n "$CACHE_TAR" ] && gcloud storage cp "$CACHE_TAR" /workspace/pc.tar 2>/dev/null; then
+  mkdir -p /workspace/pc && tar -xf /workspace/pc.tar -C /workspace/pc
+  n=0
+  while IFS= read -r pt; do
+    id=$(basename "$pt" .pt)
+    ln -sf "$pt" "$SPA_PROMPT_CACHE/AF-${id}-F1-model_v4_esmfold_v1.pt"
+    n=$((n+1))
+  done < <(find /workspace/pc -name '*.pt')
+  log "ESM3 cache reuse: bridged $n folds from perclass_chosen_v1 (no re-encode; misses fall back to fresh)"
+else
+  log "ESM3 cache: fresh in-container encode (CACHE_TAR unset or not fetched: '$CACHE_TAR')"
+fi
 SPA_CKPT=/workspace/weights/spa_uncond.pt
 MID="${MOTIF%%:*}"; MSEG="${MOTIF##*:}"
 log "motif=$MID:$MSEG (19aa) ; sampler arm=$ARM (200/0.6/1.5) ; ckpt=UNCOND ; K=$K N=$NSEQ ; stage=$STAGE"
