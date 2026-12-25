@@ -63,6 +63,13 @@ add_env NSEQ "${NSEQ:-}"
 add_env SEEDS "${SEEDS:-}"
 add_env OF3_BATCH_SIZE "${OF3_BATCH_SIZE:-}"
 add_env ARM "${ARM:-}"
+# Generic passthrough for RUN_SCRIPT overrides (e.g. run_rung6b_cloud.sh, dev plan/177). Empty-guarded, so
+# a plain m1breadth submit is unaffected.
+add_env PAIRS "${PAIRS:-}"
+add_env MOTIF "${MOTIF:-}"
+add_env SPA_CKPT_URI "${SPA_CKPT_URI:-}"
+add_env PREP_URI "${PREP_URI:-}"
+add_env RESULTS_URI "${RESULTS_URI:-}"
 
 case "${STRATEGY}" in
   ONDEMAND|STANDARD|on-demand|"") : ;;
