@@ -181,11 +181,16 @@ for pair in "${PR[@]}"; do
   R1_LEN=$(glen "$G1") || { log "  [skip] cannot read |$G1|"; continue; }
   R2_LEN=$(glen "$G2") || { log "  [skip] cannot read |$G2|"; continue; }
   CONTIG="${R1_LEN},${INNER_SPACER},${MSEG},${INNER_SPACER},${R2_LEN}"
-  # ensure both adherence groups (all 8 seeds) are local BEFORE launching this pair's lanes; pull once from GCS
+  # ensure both adherence groups (all 8 seeds) are local BEFORE launching this pair's lanes; pull once from GCS.
+  # ⚠️ Pull the cell CONTENTS into a pre-made per-cell dir: `gcloud storage cp -r SRC DEST` ERRORS with
+  # "Destination URL must name an existing directory" when DEST does not exist, so mkdir first and copy
+  # "$c/*" into it (verified against GCS 2026-12-26). The glob below then finds <designdir>/<arm>_*.pdb.
   for grp in motif nomotif; do for s in $SEEDLIST; do
     c="${G1}__${G2}_${grp}_s${s}"
-    ls "$OUT/adherence/$c"/*/*.pdb >/dev/null 2>&1 || \
-      gcloud storage cp -r "$RESULTS_URI/adherence/cells/$c" "$OUT/adherence/" 2>/dev/null || true
+    ls "$OUT/adherence/$c"/*/*.pdb >/dev/null 2>&1 && continue
+    mkdir -p "$OUT/adherence/$c"
+    gcloud storage cp -r "$RESULTS_URI/adherence/cells/$c/*" "$OUT/adherence/$c/" 2>/dev/null \
+      || log "  [des] WARN: GCS pull failed for $c"
   done; done
   for armspec in "${ARMS[@]}"; do
     IFS=':' read -r aname grp cellarm hasmotif <<< "$armspec"
