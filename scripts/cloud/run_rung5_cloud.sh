@@ -84,48 +84,112 @@ log "motif=$MID:$MSEG (19aa) ; sampler arm=$ARM (200/0.6/1.5) ; ckpt=UNCOND ; K=
 
 IFS=',' read -ra FR <<< "$FOLDS"
 OK=0; TOTAL=0
+SEEDLIST=$(tr ',' ' ' <<< "$SEEDS")
+
+if [ "$STAGE" = "adherence" ]; then
+# ---- ADHERENCE (gen): per (fold, seed, {motif,nomotif}); 4 arms via 2 probe_two_steer invocations/cell ----
 for G1 in "${FR[@]}"; do
   [ -n "$G1" ] || { log "  [skip] empty fold id"; continue; }
   R1_LEN=$(glen "$G1") || { log "  [skip] cannot read |$G1|"; continue; }
   G2="$G1"; R2_LEN="$R2_FREE_LEN"                                # R2 is FREE: g2 placeholder = g1 (never applied)
   CONTIG="${R1_LEN},${INNER_SPACER},${MSEG},${INNER_SPACER},${R2_LEN}"
-  for s in $(tr ',' ' ' <<< "$SEEDS"); do
+  for s in $SEEDLIST; do
     for grp in motif nomotif; do
       TOTAL=$((TOTAL+1))
       NOMOTIF=(); [ "$grp" = "nomotif" ] && NOMOTIF=(--no-motif)
-      key="${G1}_${grp}_s${s}"
-      po="$OUT/$STAGE/$key"; mkdir -p "$po"
-      if [ "$STAGE" = "adherence" ]; then
-        if python "$SPA_REPO/scripts/eval/probe_two_steer.py" \
-             --ckpt "$SPA_CKPT" --rfd3-ckpt "$RFD3_CKPT" --motif-source "$MID" --motif-seg "$MSEG" \
-             --g1 "$G1" --r1-len "$R1_LEN" --g2 "$G2" --r2-len "$R2_LEN" \
-             --r1-lambda "$LAMBDAS" --r2-lambda "$LAMBDAS" --inner-spacer "$INNER_SPACER" --term-spacer "$TERM_SPACER" \
-             "${NOMOTIF[@]}" --cells "free:free,g1:free" --num-designs "$K" --seed "$s" \
-             --deterministic --sampler-arm "$ARM" --pdb-dir "$PREP" --out-dir "$po" </dev/null; then
-          manifest "$po/manifest.json" stage=adherence g1_soft_prompt="$G1" r1_len="$R1_LEN" \
-            r2_free_len="$R2_LEN" motif_source="$MID" motif_segment="$MSEG" arm_group="$grp" \
-            r1_lambda="$LAMBDAS" seed="$s" inner_spacer="$INNER_SPACER" term_spacer="$TERM_SPACER" \
-            contig="$CONTIG" sampler_arm="$ARM" num_designs="$K" ckpt=UNCOND \
-            spa_ckpt="$SPA_CKPT_URI" rfd3_ckpt="$RFD3_CKPT_URI" gcs_cell_prefix="$RESULTS_URI/adherence/cells/$key"
-          gcloud storage cp -r "$po" "$RESULTS_URI/adherence/cells/" 2>/dev/null || log "  [warn] push failed $key"
-          OK=$((OK+1)); log "  [adh] $key OK"
-        else log "  [adh] $key FAILED (continuing)"; fi
-      else
-        # designability (plan/176 row 14, GATED): refold the g1_free (soft⊕motif) PDBs of the motif-present arm.
-        [ "$grp" = "nomotif" ] && { TOTAL=$((TOTAL-1)); continue; }
-        pdbs=$(ls "$OUT/adherence/${G1}_motif_s${s}"/*/g1_free_*.pdb 2>/dev/null)
-        [ -n "$pdbs" ] || { ADH="$OUT/adherence/${G1}_motif_s${s}"; gcloud storage cp -r "$RESULTS_URI/adherence/cells/${G1}_motif_s${s}" "$ADH" 2>/dev/null && pdbs=$(ls "$ADH"/*/g1_free_*.pdb 2>/dev/null); }
-        [ -n "$pdbs" ] || { log "  [des] $key: no g1_free PDBs (run adherence first)"; continue; }
-        if python "$SPA_REPO/scripts/eval/score_threeway_designability.py" \
-             --pdbs $pdbs --contig "$CONTIG" --motif-source "$PREP/AF-${MID}-F1-model_v4_esmfold_v1.pdb" \
-             --num-seqs "$NSEQ" --of3-batch-size "$OF3_BATCH_SIZE" --deterministic --out-dir "$po/desig" </dev/null; then
-          gcloud storage cp -r "$po" "$RESULTS_URI/designability/cells/" 2>/dev/null || log "  [warn] push failed $key"
-          OK=$((OK+1)); log "  [des] $key OK"
-        else log "  [des] $key SCORE FAILED (continuing)"; fi
-      fi
+      key="${G1}_${grp}_s${s}"; po="$OUT/adherence/$key"; mkdir -p "$po"
+      if python "$SPA_REPO/scripts/eval/probe_two_steer.py" \
+           --ckpt "$SPA_CKPT" --rfd3-ckpt "$RFD3_CKPT" --motif-source "$MID" --motif-seg "$MSEG" \
+           --g1 "$G1" --r1-len "$R1_LEN" --g2 "$G2" --r2-len "$R2_LEN" \
+           --r1-lambda "$LAMBDAS" --r2-lambda "$LAMBDAS" --inner-spacer "$INNER_SPACER" --term-spacer "$TERM_SPACER" \
+           "${NOMOTIF[@]}" --cells "free:free,g1:free" --num-designs "$K" --seed "$s" \
+           --deterministic --sampler-arm "$ARM" --pdb-dir "$PREP" --out-dir "$po" </dev/null; then
+        manifest "$po/manifest.json" stage=adherence g1_soft_prompt="$G1" r1_len="$R1_LEN" \
+          r2_free_len="$R2_LEN" motif_source="$MID" motif_segment="$MSEG" arm_group="$grp" \
+          r1_lambda="$LAMBDAS" seed="$s" inner_spacer="$INNER_SPACER" term_spacer="$TERM_SPACER" \
+          contig="$CONTIG" sampler_arm="$ARM" num_designs="$K" ckpt=UNCOND \
+          spa_ckpt="$SPA_CKPT_URI" rfd3_ckpt="$RFD3_CKPT_URI" gcs_cell_prefix="$RESULTS_URI/adherence/cells/$key"
+        gcloud storage cp -r "$po" "$RESULTS_URI/adherence/cells/" 2>/dev/null || log "  [warn] push failed $key"
+        OK=$((OK+1)); log "  [adh] $key OK"
+      else log "  [adh] $key FAILED (continuing)"; fi
     done
   done
 done
 
+else
+# ---- DESIGNABILITY (refold-EXISTING, contract v3): ALL 4 arms, per (fold, arm) across the seeds ----------
+# plan/176 row 14. The gen designs already exist in $RESULTS_URI/adherence/cells (no regeneration). Single-
+# region 2x2: 4 arms = {motif,nomotif} adherence group x {free_free,g1_free} cell-arm PDB (results/130):
+#   free       = nomotif/free_free (λ0, no motif)   soft_only  = nomotif/g1_free (λ1, no motif)
+#   motif_only = motif/free_free   (λ0, Fixed Motif) soft_motif = motif/g1_free  (λ1, composite)
+# designable = whole-chain best-of-N Cα scRMSD < 2.0 Å, motif-INDEPENDENT (score.py:793), so the no-motif
+# arms pass --no-motif and the motif arms report motif survival. bs=1 + --deterministic = contract v3 (NO
+# shim). ONE scorer call per (fold,arm) amortizes the OF3 model-load across the seeds. DES_LANES independent
+# bs=1 lanes (laning is throughput-only; the v3 identity is PER-CALL, never per-batch). Mirrors the proven
+# run_rung6b_cloud.sh row-15 designability branch. ----
+DES_LANES="${DES_LANES:-3}"
+ARMS=("free:nomotif:free_free:0" "soft_only:nomotif:g1_free:0" "motif_only:motif:free_free:1" "soft_motif:motif:g1_free:1")
+
+des_arm(){  # <g1> <contig> <aname> <grp> <cellarm> <hasmotif>
+  local G1=$1 CONTIG=$2 aname=$3 grp=$4 cellarm=$5 hasmotif=$6 s f
+  local pdbs=()
+  for s in $SEEDLIST; do
+    for f in "$OUT/adherence/${G1}_${grp}_s${s}"/*/"${cellarm}"_*.pdb; do [ -f "$f" ] && pdbs+=("$f"); done
+  done
+  [ "${#pdbs[@]}" -gt 0 ] || { log "  [des] ${G1}/$aname: no ${cellarm} PDBs (run adherence first)"; return 1; }
+  local po="$OUT/designability/${G1}/$aname"; mkdir -p "$po"
+  local MOTIFARGS
+  if [ "$hasmotif" = "1" ]; then MOTIFARGS=(--contig "$CONTIG" --motif-source "$PREP/AF-${MID}-F1-model_v4_esmfold_v1.pdb"); else MOTIFARGS=(--no-motif); fi
+  log "  [des] ${G1}/$aname: ${#pdbs[@]} designs (N=$NSEQ, bs=1, contract v3, motif=$hasmotif)"
+  if python "$SPA_REPO/scripts/eval/score_threeway_designability.py" \
+       --pdbs "${pdbs[@]}" "${MOTIFARGS[@]}" \
+       --num-seqs "$NSEQ" --of3-batch-size 1 --deterministic --out-dir "$po" </dev/null; then
+    python3 - "$po/designability.json" "$aname" "$G1" "${pdbs[@]}" <<'PY' 2>/dev/null || true
+import json,sys
+jf,aname,g1=sys.argv[1:4]; pdbs=sys.argv[4:]
+rows=json.load(open(jf))
+for i,r in enumerate(rows):
+    r["arm"]=aname; r["g1"]=g1
+    if i < len(pdbs): r["pdb_path"]=pdbs[i]
+json.dump(rows,open(jf,"w"),indent=2,default=str)
+PY
+    gcloud storage cp -r "$po" "$RESULTS_URI/designability/cells/${G1}/" 2>/dev/null || log "  [warn] push failed ${G1}/$aname"
+    log "  [des] ${G1}/$aname OK"; return 0
+  else log "  [des] ${G1}/$aname SCORE FAILED (continuing)"; return 1; fi
+}
+
+log "designability concurrency: DES_LANES=$DES_LANES (contract-v3 bs=1 lanes)"
+for G1 in "${FR[@]}"; do
+  [ -n "$G1" ] || continue
+  R1_LEN=$(glen "$G1") || { log "  [skip] cannot read |$G1|"; continue; }
+  CONTIG="${R1_LEN},${INNER_SPACER},${MSEG},${INNER_SPACER},${R2_FREE_LEN}"
+  # ensure both adherence groups (all seeds) are local BEFORE launching this fold's lanes; pull once from GCS.
+  for grp in motif nomotif; do for s in $SEEDLIST; do
+    c="${G1}_${grp}_s${s}"
+    ls "$OUT/adherence/$c"/*/*.pdb >/dev/null 2>&1 && continue
+    mkdir -p "$OUT/adherence/$c"
+    gcloud storage cp -r "$RESULTS_URI/adherence/cells/$c/*" "$OUT/adherence/$c/" 2>/dev/null \
+      || log "  [des] WARN: GCS pull failed for $c"
+  done; done
+  for armspec in "${ARMS[@]}"; do
+    IFS=':' read -r aname grp cellarm hasmotif <<< "$armspec"
+    TOTAL=$((TOTAL+1))
+    des_arm "$G1" "$CONTIG" "$aname" "$grp" "$cellarm" "$hasmotif" &
+    while [ "$(jobs -rp | wc -l)" -ge "$DES_LANES" ]; do wait -n; done
+  done
+done
+wait
+OK=$(find "$OUT/designability" -name designability.json 2>/dev/null | wc -l)
+fi
+
 log "===== RUNG5 ($STAGE) DONE: $OK/$TOTAL cell(s) staged -> $RESULTS_URI ====="
 [ "$OK" -gt 0 ] || { log "FATAL: 0/$TOTAL staged (every cell failed)."; exit 1; }
+
+# contract-v3 assertion (designability): verify the banner FIRED in every refold log (the effect, not the request).
+if [ "$STAGE" = "designability" ]; then
+  LOGS=$(find "$OUT/designability" -name of3_subprocess.log 2>/dev/null | wc -l)
+  V3=$(grep -rl 'contract v3' "$OUT/designability" --include=of3_subprocess.log 2>/dev/null | wc -l)
+  log "contract-v3 check: of3_subprocess.log=$LOGS carry 'contract v3'=$V3"
+  { [ "$LOGS" -gt 0 ] && [ "$V3" -eq "$LOGS" ]; } || { log "⛔ contract-v3 banner MISSING in $((LOGS-V3)) of $LOGS refold logs: STOCK/v2 risk"; exit 1; }
+  log "✅ contract v3 confirmed in all $LOGS refold logs."
+fi
