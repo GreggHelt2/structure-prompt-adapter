@@ -87,50 +87,127 @@ MID="${MOTIF%%:*}"; MSEG="${MOTIF##*:}"
 log "motif=$MID:$MSEG (19aa) ; sampler arm=$ARM (200/0.6/1.5) ; ckpt=UNCOND ; K=$K N=$NSEQ ; stage=$STAGE"
 
 IFS=',' read -ra PR <<< "$PAIRS"
+SEEDLIST="$(tr ',' ' ' <<< "$SEEDS")"
 OK=0; TOTAL=0
+
+if [ "$STAGE" = "adherence" ]; then
+# ---- ADHERENCE (gen): per (pair, seed, {motif,nomotif}); 4 arms via 2 probe_two_steer invocations/cell ----
 for pair in "${PR[@]}"; do
   G1="${pair%%:*}"; G2="${pair##*:}"
   [ -n "$G1" ] && [ -n "$G2" ] || { log "  [skip] bad pair '$pair'"; continue; }
   R1_LEN=$(glen "$G1") || { log "  [skip] cannot read |$G1|"; continue; }
   R2_LEN=$(glen "$G2") || { log "  [skip] cannot read |$G2|"; continue; }
   CONTIG="${R1_LEN},${INNER_SPACER},${MSEG},${INNER_SPACER},${R2_LEN}"
-  for s in $(tr ',' ' ' <<< "$SEEDS"); do
+  for s in $SEEDLIST; do
     for grp in motif nomotif; do
       TOTAL=$((TOTAL+1))
       NOMOTIF=(); [ "$grp" = "nomotif" ] && NOMOTIF=(--no-motif)
       key="${G1}__${G2}_${grp}_s${s}"
       po="$OUT/$STAGE/$key"; mkdir -p "$po"
-      if [ "$STAGE" = "adherence" ]; then
-        if python "$SPA_REPO/scripts/eval/probe_two_steer.py" \
-             --ckpt "$SPA_CKPT" --rfd3-ckpt "$RFD3_CKPT" --motif-source "$MID" --motif-seg "$MSEG" \
-             --g1 "$G1" --r1-len "$R1_LEN" --g2 "$G2" --r2-len "$R2_LEN" \
-             --r1-lambda "$LAMBDAS" --r2-lambda "$R2_LAMBDAS" --inner-spacer "$INNER_SPACER" --term-spacer "$TERM_SPACER" \
-             "${NOMOTIF[@]}" --cells "free:free,g1:g2" --num-designs "$K" --seed "$s" \
-             --deterministic --sampler-arm "$ARM" --pdb-dir "$PREP" --out-dir "$po" </dev/null; then
-          manifest "$po/manifest.json" stage=adherence g1_soft_prompt="$G1" r1_len="$R1_LEN" \
-            g2_soft_prompt="$G2" r2_len="$R2_LEN" motif_source="$MID" motif_segment="$MSEG" arm_group="$grp" \
-            r1_lambda="$LAMBDAS" r2_lambda="$R2_LAMBDAS" seed="$s" inner_spacer="$INNER_SPACER" \
-            term_spacer="$TERM_SPACER" contig="$CONTIG" sampler_arm="$ARM" num_designs="$K" ckpt=UNCOND \
-            spa_ckpt="$SPA_CKPT_URI" rfd3_ckpt="$RFD3_CKPT_URI" gcs_cell_prefix="$RESULTS_URI/adherence/cells/$key"
-          gcloud storage cp -r "$po" "$RESULTS_URI/adherence/cells/" 2>/dev/null || log "  [warn] push failed $key"
-          OK=$((OK+1)); log "  [adh] $key OK"
-        else log "  [adh] $key FAILED (continuing)"; fi
-      else
-        # designability: refold the 2soft⊕motif (g1_g2) PDBs of the motif-present arm
-        [ "$grp" = "nomotif" ] && { TOTAL=$((TOTAL-1)); continue; }
-        pdbs=$(ls "$OUT/adherence/${G1}__${G2}_motif_s${s}"/*/g1_g2_*.pdb 2>/dev/null)
-        [ -n "$pdbs" ] || { ADH="$OUT/adherence/${G1}__${G2}_motif_s${s}"; gcloud storage cp -r "$RESULTS_URI/adherence/cells/${G1}__${G2}_motif_s${s}" "$ADH" 2>/dev/null && pdbs=$(ls "$ADH"/*/g1_g2_*.pdb 2>/dev/null); }
-        [ -n "$pdbs" ] || { log "  [des] $key: no g1_g2 PDBs (run adherence first)"; continue; }
-        if python "$SPA_REPO/scripts/eval/score_threeway_designability.py" \
-             --pdbs $pdbs --contig "$CONTIG" --motif-source "$PREP/AF-${MID}-F1-model_v4_esmfold_v1.pdb" \
-             --num-seqs "$NSEQ" --of3-batch-size "$OF3_BATCH_SIZE" --deterministic --out-dir "$po/desig" </dev/null; then
-          gcloud storage cp -r "$po" "$RESULTS_URI/designability/cells/" 2>/dev/null || log "  [warn] push failed $key"
-          OK=$((OK+1)); log "  [des] $key OK"
-        else log "  [des] $key SCORE FAILED (continuing)"; fi
-      fi
+      if python "$SPA_REPO/scripts/eval/probe_two_steer.py" \
+           --ckpt "$SPA_CKPT" --rfd3-ckpt "$RFD3_CKPT" --motif-source "$MID" --motif-seg "$MSEG" \
+           --g1 "$G1" --r1-len "$R1_LEN" --g2 "$G2" --r2-len "$R2_LEN" \
+           --r1-lambda "$LAMBDAS" --r2-lambda "$R2_LAMBDAS" --inner-spacer "$INNER_SPACER" --term-spacer "$TERM_SPACER" \
+           "${NOMOTIF[@]}" --cells "free:free,g1:g2" --num-designs "$K" --seed "$s" \
+           --deterministic --sampler-arm "$ARM" --pdb-dir "$PREP" --out-dir "$po" </dev/null; then
+        manifest "$po/manifest.json" stage=adherence g1_soft_prompt="$G1" r1_len="$R1_LEN" \
+          g2_soft_prompt="$G2" r2_len="$R2_LEN" motif_source="$MID" motif_segment="$MSEG" arm_group="$grp" \
+          r1_lambda="$LAMBDAS" r2_lambda="$R2_LAMBDAS" seed="$s" inner_spacer="$INNER_SPACER" \
+          term_spacer="$TERM_SPACER" contig="$CONTIG" sampler_arm="$ARM" num_designs="$K" ckpt=UNCOND \
+          spa_ckpt="$SPA_CKPT_URI" rfd3_ckpt="$RFD3_CKPT_URI" gcs_cell_prefix="$RESULTS_URI/adherence/cells/$key"
+        gcloud storage cp -r "$po" "$RESULTS_URI/adherence/cells/" 2>/dev/null || log "  [warn] push failed $key"
+        OK=$((OK+1)); log "  [adh] $key OK"
+      else log "  [adh] $key FAILED (continuing)"; fi
     done
   done
 done
 
+else
+# ---- DESIGNABILITY (refold-EXISTING, contract v3): ALL 4 arms, per (pair, arm) across the 8 seeds.
+# dev plan/177 row 15. The gen designs already exist in $RESULTS_URI/adherence/cells (no regeneration).
+# 4 arms = {motif,nomotif} adherence group x {free_free,g1_g2} cell-arm PDB:
+#   free         = nomotif/free_free (λ0, no motif)      soft_only     = nomotif/g1_g2 (λ1, no motif)
+#   motif_only   = motif/free_free   (λ0, hard pin)      twosoft_motif = motif/g1_g2  (λ1, headline composite)
+# designable = whole-chain best-of-N Cα scRMSD < 2.0 Å, which is motif-INDEPENDENT (score.py:793), so the
+# no-motif arms pass --no-motif (whole-chain only) and the motif arms also report motif survival. bs=1 +
+# --deterministic = contract v3 (NO shim; OF3Refolder refuses deterministic+shim). ONE scorer call per
+# (pair,arm) amortizes the OF3 model-load across the 8 seeds; designability.json rows come back in pdb
+# (seed) order and are tagged with (arm,g1,g2,pdb_path) below.
+# CONCURRENCY: DES_LANES independent scorer processes on the one H100. Each stays bs=1 contract-v3 (laning is
+# throughput-only; the v3 reproducibility identity is PER-CALL, never per-batch — dev plan/170 §8d,
+# distinguish-batching-vs-laning). VRAM at L 544-619 is ESTIMATED, not directly measured here: the measured
+# OF3 MSA-free curve (28_of3_length_ceiling.json) tops out at L=450 → 6.06 GB, so L≤619 extrapolates to
+# ~9-13 GB/lane and DES_LANES=3 ≈ 30-40 GB of 80. The precedent is stronger than the extrapolation: rung4-des
+# LONG (dev results/123, job 2211279726415183872) ran FOLD_LANES=3 at L up to ~632 on an H100 and SUCCEEDED,
+# and those were gen+refold lanes (MORE VRAM than these refold-only lanes). The 1-pair smoke at the LONGEST
+# cell (L=619, 4 arms, cap 3) is the direct worst-case check; drop DES_LANES to 2 if it OOMs. ----
+DES_LANES="${DES_LANES:-3}"
+ARMS=("free:nomotif:free_free:0" "soft_only:nomotif:g1_g2:0" "motif_only:motif:free_free:1" "twosoft_motif:motif:g1_g2:1")
+
+# One (pair,arm) refold+score, run in a background lane. OK is recounted from designability.json at the end
+# (a backgrounded subshell cannot increment the parent's OK).
+des_arm(){  # <g1> <g2> <contig> <aname> <grp> <cellarm> <hasmotif>
+  local G1=$1 G2=$2 CONTIG=$3 aname=$4 grp=$5 cellarm=$6 hasmotif=$7 s f
+  local pdbs=()
+  for s in $SEEDLIST; do
+    for f in "$OUT/adherence/${G1}__${G2}_${grp}_s${s}"/*/"${cellarm}"_*.pdb; do [ -f "$f" ] && pdbs+=("$f"); done
+  done
+  [ "${#pdbs[@]}" -gt 0 ] || { log "  [des] ${G1}__${G2}/$aname: no ${cellarm} PDBs (run adherence first)"; return 1; }
+  local po="$OUT/designability/${G1}__${G2}/$aname"; mkdir -p "$po"
+  local MOTIFARGS
+  if [ "$hasmotif" = "1" ]; then MOTIFARGS=(--contig "$CONTIG" --motif-source "$PREP/AF-${MID}-F1-model_v4_esmfold_v1.pdb"); else MOTIFARGS=(--no-motif); fi
+  log "  [des] ${G1}__${G2}/$aname: ${#pdbs[@]} designs (N=$NSEQ, bs=1, contract v3, motif=$hasmotif)"
+  if python "$SPA_REPO/scripts/eval/score_threeway_designability.py" \
+       --pdbs "${pdbs[@]}" "${MOTIFARGS[@]}" \
+       --num-seqs "$NSEQ" --of3-batch-size 1 --deterministic --out-dir "$po" </dev/null; then
+    python3 - "$po/designability.json" "$aname" "$G1" "$G2" "${pdbs[@]}" <<'PY' 2>/dev/null || true
+import json,sys
+jf,aname,g1,g2=sys.argv[1:5]; pdbs=sys.argv[5:]
+rows=json.load(open(jf))
+for i,r in enumerate(rows):
+    r["arm"]=aname; r["g1"]=g1; r["g2"]=g2
+    if i < len(pdbs): r["pdb_path"]=pdbs[i]
+json.dump(rows,open(jf,"w"),indent=2,default=str)
+PY
+    gcloud storage cp -r "$po" "$RESULTS_URI/designability/cells/${G1}__${G2}/" 2>/dev/null || log "  [warn] push failed ${G1}__${G2}/$aname"
+    log "  [des] ${G1}__${G2}/$aname OK"; return 0
+  else log "  [des] ${G1}__${G2}/$aname SCORE FAILED (continuing)"; return 1; fi
+}
+
+log "designability concurrency: DES_LANES=$DES_LANES (contract-v3 bs=1 lanes; VRAM-safe at L≤619)"
+for pair in "${PR[@]}"; do
+  G1="${pair%%:*}"; G2="${pair##*:}"
+  [ -n "$G1" ] && [ -n "$G2" ] || { log "  [skip] bad pair '$pair'"; continue; }
+  R1_LEN=$(glen "$G1") || { log "  [skip] cannot read |$G1|"; continue; }
+  R2_LEN=$(glen "$G2") || { log "  [skip] cannot read |$G2|"; continue; }
+  CONTIG="${R1_LEN},${INNER_SPACER},${MSEG},${INNER_SPACER},${R2_LEN}"
+  # ensure both adherence groups (all 8 seeds) are local BEFORE launching this pair's lanes; pull once from GCS
+  for grp in motif nomotif; do for s in $SEEDLIST; do
+    c="${G1}__${G2}_${grp}_s${s}"
+    ls "$OUT/adherence/$c"/*/*.pdb >/dev/null 2>&1 || \
+      gcloud storage cp -r "$RESULTS_URI/adherence/cells/$c" "$OUT/adherence/" 2>/dev/null || true
+  done; done
+  for armspec in "${ARMS[@]}"; do
+    IFS=':' read -r aname grp cellarm hasmotif <<< "$armspec"
+    TOTAL=$((TOTAL+1))
+    des_arm "$G1" "$G2" "$CONTIG" "$aname" "$grp" "$cellarm" "$hasmotif" &
+    while [ "$(jobs -rp | wc -l)" -ge "$DES_LANES" ]; do wait -n; done
+  done
+done
+wait
+OK=$(find "$OUT/designability" -name designability.json 2>/dev/null | wc -l)
+fi
+
 log "===== RUNG6B ($STAGE) DONE: $OK/$TOTAL cell(s) staged -> $RESULTS_URI ====="
 [ "$OK" -gt 0 ] || { log "FATAL: 0/$TOTAL staged (every cell failed)."; exit 1; }
+
+# contract-v3 assertion (designability): verify the banner FIRED in every refold log (the effect, not the
+# request; root CLAUDE.md "provenance proves requested, not effect"). Banner + filename match
+# run_longfold_steer.sh:449-456 (same OF3Refolder code path). set -e is NOT on, so the greps are safe.
+if [ "$STAGE" = "designability" ]; then
+  LOGS=$(find "$OUT/designability" -name of3_subprocess.log 2>/dev/null | wc -l)
+  V3=$(grep -rl 'contract v3' "$OUT/designability" --include=of3_subprocess.log 2>/dev/null | wc -l)
+  log "contract-v3 check: of3_subprocess.log=$LOGS carry 'contract v3'=$V3"
+  { [ "$LOGS" -gt 0 ] && [ "$V3" -eq "$LOGS" ]; } || { log "⛔ contract-v3 banner MISSING in $((LOGS-V3)) of $LOGS refold logs: STOCK/v2 risk"; exit 1; }
+  log "✅ contract v3 confirmed in all $LOGS refold logs."
+fi

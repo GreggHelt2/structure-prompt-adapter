@@ -53,6 +53,11 @@ def main():
     ap.add_argument("--motif-source", default=str(
         ROOT / "training_data/proteina-atomistica_data_vrelease/atomistica_data_release/pdb/"
                "AF-A0A2X2KHU0-F1-model_v4_esmfold_v1.pdb"))
+    ap.add_argument("--no-motif", dest="no_motif", action="store_true",
+                    help="Whole-chain designability only, NO pinned motif (the rung6b free / soft-only "
+                         "arms carry no motif). Skips the --contig/--motif-source parse and the "
+                         "motif-survival columns; the designable verdict (whole-chain best-of-N Cα "
+                         "scRMSD < 2.0 Å) is motif-independent either way (dev plan/177 row 15).")
     ap.add_argument("--num-seqs", type=int, default=16,
                     help="ProteinMPNN sequences per backbone (best-of-K). N>=16 halves the best-of-N miss-rate "
                          "for hard backbones (dev 21 §4.1 best-of-N-noise finding)")
@@ -135,13 +140,19 @@ def main():
     })
 
     # Motif spec in the design frame (contig → design indices + source positional Cα indices; review #1).
-    parsed = _parse_contig_motif(args.contig)                       # [(design_idx, chain, author_resid), ...]
-    source_struct = _as_struct(args.motif_source)
-    design_idx = [d for d, _c, _r in parsed]
-    src_pos = source_positions(source_struct, [(c, r) for _d, c, r in parsed])
-    motif_score = (source_struct, design_idx, src_pos)
-    print(f"[desig] motif: {len(design_idx)} residues at design idx [{min(design_idx)}..{max(design_idx)}] "
-          f"(contig {args.contig!r})")
+    # --no-motif: whole-chain designability only (rung6b free / soft-only arms); motif_score=None, which
+    # score_design treats exactly as the standard designability case (prompt=None, no motif columns).
+    if args.no_motif:
+        motif_score = None
+        print("[desig] --no-motif: whole-chain designability only (no motif-survival columns)")
+    else:
+        parsed = _parse_contig_motif(args.contig)                   # [(design_idx, chain, author_resid), ...]
+        source_struct = _as_struct(args.motif_source)
+        design_idx = [d for d, _c, _r in parsed]
+        src_pos = source_positions(source_struct, [(c, r) for _d, c, r in parsed])
+        motif_score = (source_struct, design_idx, src_pos)
+        print(f"[desig] motif: {len(design_idx)} residues at design idx [{min(design_idx)}..{max(design_idx)}] "
+              f"(contig {args.contig!r})")
 
     designs = []
     for p in args.pdbs:
