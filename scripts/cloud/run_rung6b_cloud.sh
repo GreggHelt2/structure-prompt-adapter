@@ -142,7 +142,9 @@ else
 # and those were gen+refold lanes (MORE VRAM than these refold-only lanes). The 1-pair smoke at the LONGEST
 # cell (L=619, 4 arms, cap 3) is the direct worst-case check; drop DES_LANES to 2 if it OOMs. ----
 DES_LANES="${DES_LANES:-3}"
-ARMS=("free:nomotif:free_free:0" "soft_only:nomotif:g1_g2:0" "motif_only:motif:free_free:1" "twosoft_motif:motif:g1_g2:1")
+# ⭐ 2-soft-region arm is `twosoft`, NOT `soft_only` (which means ONE soft region elsewhere; Gregg 2026-12-26).
+# The 2026-12-26 GCS cells are `.../soft_only/` (immutable); this governs future runs, aggregator maps both.
+ARMS=("free:nomotif:free_free:0" "twosoft:nomotif:g1_g2:0" "motif_only:motif:free_free:1" "twosoft_motif:motif:g1_g2:1")
 
 # One (pair,arm) refold+score, run in a background lane. OK is recounted from designability.json at the end
 # (a backgrounded subshell cannot increment the parent's OK).
